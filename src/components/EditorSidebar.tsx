@@ -1,0 +1,1264 @@
+"use client";
+
+import React, { useState } from "react";
+import {
+  ArrowDown,
+  ArrowUp,
+  Check,
+  Copy,
+  Eye,
+  EyeOff,
+  ImagePlus,
+  KeyRound,
+  LayoutTemplate,
+  MessageSquarePlus,
+  Package,
+  Plus,
+  SlidersHorizontal,
+  Sparkles,
+  Star,
+  Trash2,
+  Wand2,
+} from "lucide-react";
+import {
+  AIProvider,
+  CanvasBackground,
+  ProductData,
+  ReviewItem,
+  ReviewLanguage,
+  ReviewSentiment,
+  StudioDisplaySettings,
+  TemplateId,
+  ViewportMode,
+} from "@/types/studio";
+import { AVATAR_COLORS, createSvgProductPlaceholder } from "@/lib/presets";
+
+export type SidebarTab = "ai" | "product" | "reviews" | "display";
+
+interface ServerKeyStatus {
+  hasServerGatewayKey: boolean;
+  hasServerGeminiKey: boolean;
+  hasServerOpenAIKey: boolean;
+}
+
+interface EditorSidebarProps {
+  activeTab: SidebarTab;
+  onTabChange: (tab: SidebarTab) => void;
+  product: ProductData;
+  reviews: ReviewItem[];
+  display: StudioDisplaySettings;
+  serverKeys: ServerKeyStatus;
+  onUpdateProduct: (patch: Partial<ProductData>) => void;
+  onSetReviews: (reviews: ReviewItem[]) => void;
+  onUpdateReview: (id: string, patch: Partial<ReviewItem>) => void;
+  onUpdateDisplay: (patch: Partial<StudioDisplaySettings>) => void;
+  onLoadQuickSample: () => void;
+}
+
+const PROMPT_TEMPLATES = [
+  {
+    label: "Review Baterai & Bass",
+    text: "Saya sedang bahas produk ini di video. Tolong buatkan review yang memuji daya tahan baterai yang awet seharian, kualitas suara yang jernih/bass mantap, dan 1 review bintang 4 yang memberi catatan kecil soal bahan casing yang agak licin.",
+  },
+  {
+    label: "Skincare Anti-Iritasi",
+    text: "Produk ini dibahas di video untuk kulit sensitif. Buatkan review dari pembeli yang awalnya ragu tapi ternyata cepat meresap, tidak lengket, dan hasilnya terlihat setelah 2 minggu pemakaian.",
+  },
+  {
+    label: "Perbandingan Pro & Kontra",
+    text: "Skrip video saya membahas kelebihan harga terjangkau dibanding kompetitor mahal. Buatkan review yang membandingkan value-for-money, kemasan rapi, dan pengiriman cepat.",
+  },
+];
+
+function readImageAsDataUrl(
+  file: File,
+  callback: (dataUrl: string) => void
+) {
+  const reader = new FileReader();
+  reader.onload = () => {
+    if (typeof reader.result === "string") {
+      callback(reader.result);
+    }
+  };
+  reader.readAsDataURL(file);
+}
+
+export function EditorSidebar({
+  activeTab,
+  onTabChange,
+  product,
+  reviews,
+  display,
+  serverKeys,
+  onUpdateProduct,
+  onSetReviews,
+  onUpdateReview,
+  onUpdateDisplay,
+  onLoadQuickSample,
+}: EditorSidebarProps) {
+  // AI Generator state
+  const [provider, setProvider] = useState<AIProvider>("gemini");
+  const [model, setModel] = useState("gemini-2.5-flash");
+  const [gatewayKey, setGatewayKey] = useState(() =>
+    typeof window !== "undefined"
+      ? localStorage.getItem("rms_gateway_key") || ""
+      : ""
+  );
+  const [geminiKey, setGeminiKey] = useState(() =>
+    typeof window !== "undefined"
+      ? localStorage.getItem("rms_gemini_key") || ""
+      : ""
+  );
+  const [openaiKey, setOpenaiKey] = useState(() =>
+    typeof window !== "undefined"
+      ? localStorage.getItem("rms_openai_key") || ""
+      : ""
+  );
+  const [showKey, setShowKey] = useState(false);
+  const [prompt, setPrompt] = useState("");
+  const [reviewCount, setReviewCount] = useState(3);
+  const [language, setLanguage] = useState<ReviewLanguage>("English (US)");
+  const [sentiment, setSentiment] =
+    useState<ReviewSentiment>("mostly-positive");
+  const [includeProductDetails, setIncludeProductDetails] = useState(false);
+  const [isGenerating, setIsGenerating] = useState(false);
+  const [aiError, setAiError] = useState<string | null>(null);
+  const [aiSuccess, setAiSuccess] = useState<string | null>(null);
+  const [expandedReviewId, setExpandedReviewId] = useState<string | null>(
+    reviews[0]?.id ?? null
+  );
+
+  const activeApiKey =
+    provider === "gateway"
+      ? gatewayKey
+      : provider === "gemini"
+        ? geminiKey
+        : openaiKey;
+  const hasServerKeyForProvider =
+    provider === "gateway"
+      ? serverKeys.hasServerGatewayKey
+      : provider === "gemini"
+        ? serverKeys.hasServerGeminiKey
+        : serverKeys.hasServerOpenAIKey;
+
+  const handleProviderChange = (next: AIProvider) => {
+    setProvider(next);
+    setModel(
+      next === "gateway"
+        ? "google/gemini-2.5-flash"
+        : next === "gemini"
+          ? "gemini-2.5-flash"
+          : "gpt-4o-mini"
+    );
+    setAiError(null);
+  };
+
+  const handleApiKeyChange = (val: string) => {
+    if (provider === "gateway") {
+      setGatewayKey(val);
+      if (typeof window !== "undefined") {
+        localStorage.setItem("rms_gateway_key", val);
+      }
+    } else if (provider === "gemini") {
+      setGeminiKey(val);
+      if (typeof window !== "undefined") {
+        localStorage.setItem("rms_gemini_key", val);
+      }
+    } else {
+      setOpenaiKey(val);
+      if (typeof window !== "undefined") {
+        localStorage.setItem("rms_openai_key", val);
+      }
+    }
+  };
+
+  const handleGenerate = async (mode: "replace" | "append") => {
+    setAiError(null);
+    setAiSuccess(null);
+
+    if (!prompt.trim()) {
+      setAiError("Tuliskan skrip video atau prompt terlebih dahulu.");
+      return;
+    }
+
+    setIsGenerating(true);
+    try {
+      const res = await fetch("/api/generate-reviews", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          prompt,
+          productTitle: product.title,
+          count: reviewCount,
+          language,
+          sentiment,
+          includeProductDetails,
+          provider,
+          apiKey: activeApiKey.trim() || undefined,
+          model,
+        }),
+      });
+
+      const data = await res.json();
+      if (!res.ok) {
+        throw new Error(data?.error || "Gagal generate review.");
+      }
+
+      const generatedReviews: ReviewItem[] = (data.reviews || []).map(
+        (item: Omit<ReviewItem, "id" | "avatarColor">, idx: number) => ({
+          ...item,
+          id: `rev-${Date.now()}-${idx}`,
+          avatarColor:
+            AVATAR_COLORS[(reviews.length + idx) % AVATAR_COLORS.length],
+        })
+      );
+
+      if (mode === "replace") {
+        onSetReviews(generatedReviews);
+      } else {
+        onSetReviews([...reviews, ...generatedReviews]);
+      }
+
+      if (data.productUpdate) {
+        onUpdateProduct(data.productUpdate);
+      }
+
+      if (generatedReviews[0]) {
+        setExpandedReviewId(generatedReviews[0].id);
+      }
+
+      setAiSuccess(
+        `Berhasil menerapkan ${generatedReviews.length} review ke halaman preview!`
+      );
+    } catch (err) {
+      setAiError(
+        err instanceof Error ? err.message : "Terjadi kesalahan saat generate."
+      );
+    } finally {
+      setIsGenerating(false);
+    }
+  };
+
+  const handleAddBlankReview = () => {
+    const newId = `rev-${Date.now()}`;
+    const newItem: ReviewItem = {
+      id: newId,
+      authorName: "Alex Rivera",
+      avatarColor: AVATAR_COLORS[reviews.length % AVATAR_COLORS.length],
+      rating: 5,
+      title: "Exactly what I needed for daily use",
+      body: "Works straight out of the box and matches the description. Build quality feels solid and reliable.",
+      dateText: "December 5, 2026",
+      country: "the United States",
+      variant: "Color: Standard",
+      verifiedPurchase: true,
+      helpfulCount: 18,
+    };
+    onSetReviews([newItem, ...reviews]);
+    setExpandedReviewId(newId);
+  };
+
+  const moveReview = (index: number, direction: -1 | 1) => {
+    const target = index + direction;
+    if (target < 0 || target >= reviews.length) return;
+    const copy = [...reviews];
+    const [item] = copy.splice(index, 1);
+    copy.splice(target, 0, item);
+    onSetReviews(copy);
+  };
+
+  const duplicateReview = (review: ReviewItem, index: number) => {
+    const copy = [...reviews];
+    const dup: ReviewItem = {
+      ...review,
+      id: `rev-${Date.now()}`,
+      authorName: `${review.authorName} (Copy)`,
+    };
+    copy.splice(index + 1, 0, dup);
+    onSetReviews(copy);
+    setExpandedReviewId(dup.id);
+  };
+
+  const deleteReview = (id: string) => {
+    onSetReviews(reviews.filter((r) => r.id !== id));
+  };
+
+  const tabs: { id: SidebarTab; label: string; icon: React.ReactNode }[] = [
+    { id: "ai", label: "AI Prompt", icon: <Sparkles className="h-4 w-4" /> },
+    { id: "product", label: "Produk", icon: <Package className="h-4 w-4" /> },
+    {
+      id: "reviews",
+      label: `Komentar (${reviews.length})`,
+      icon: <MessageSquarePlus className="h-4 w-4" />,
+    },
+    {
+      id: "display",
+      label: "Tampilan",
+      icon: <LayoutTemplate className="h-4 w-4" />,
+    },
+  ];
+
+  return (
+    <aside className="flex h-full w-full flex-col border-r border-slate-800 bg-slate-900 text-slate-100 lg:w-[410px] lg:shrink-0">
+      {/* Tab Navigation */}
+      <div className="grid grid-cols-4 border-b border-slate-800 bg-slate-950/60 p-1.5 gap-1">
+        {tabs.map((tab) => {
+          const active = activeTab === tab.id;
+          return (
+            <button
+              key={tab.id}
+              type="button"
+              onClick={() => onTabChange(tab.id)}
+              className={`flex flex-col items-center justify-center gap-1 rounded-lg px-2 py-2 text-[11px] font-medium transition-colors ${
+                active
+                  ? "bg-amber-500 text-slate-950 shadow-sm"
+                  : "text-slate-400 hover:bg-slate-800 hover:text-slate-100"
+              }`}
+            >
+              {tab.icon}
+              <span className="truncate">{tab.label}</span>
+            </button>
+          );
+        })}
+      </div>
+
+      {/* Scrollable Tab Body */}
+      <div className="flex-1 overflow-y-auto p-4 space-y-5">
+        {/* TAB 1: AI GENERATOR */}
+        {activeTab === "ai" && (
+          <div className="space-y-4">
+            <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 p-3 text-xs text-amber-200">
+              <p className="font-semibold text-amber-300">
+                Langsung dari Skrip Video ke Halaman Preview
+              </p>
+              <p className="mt-1 text-amber-100/80">
+                Tempel poin skrip video Anda di bawah. AI akan mengisi nama
+                reviewer, bintang, judul, dan isi komentar langsung ke template.
+              </p>
+            </div>
+
+            {/* Provider & Model */}
+            <div className="grid grid-cols-2 gap-2.5">
+              <div>
+                <label className="mb-1 block text-xs font-medium text-slate-300">
+                  Provider AI
+                </label>
+                <select
+                  value={provider}
+                  onChange={(e) =>
+                    handleProviderChange(e.target.value as AIProvider)
+                  }
+                  className="w-full rounded-lg border border-slate-700 bg-slate-800 px-2.5 py-2 text-xs text-white outline-none focus:border-amber-500"
+                >
+                  <option value="gateway">Vercel AI Gateway</option>
+                  <option value="gemini">Google Gemini (BYOK)</option>
+                  <option value="openai">OpenAI (BYOK)</option>
+                </select>
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-medium text-slate-300">
+                  Model
+                </label>
+                <input
+                  type="text"
+                  value={model}
+                  onChange={(e) => setModel(e.target.value)}
+                  placeholder={
+                    provider === "gateway"
+                      ? "google/gemini-2.5-flash"
+                      : provider === "gemini"
+                        ? "gemini-2.5-flash"
+                        : "gpt-4o-mini"
+                  }
+                  className="w-full rounded-lg border border-slate-700 bg-slate-800 px-2.5 py-2 text-xs text-white outline-none focus:border-amber-500"
+                />
+              </div>
+            </div>
+
+            {/* BYOK API Key */}
+            <div className="rounded-xl border border-slate-800 bg-slate-950/50 p-3 space-y-2">
+              <div className="flex items-center justify-between">
+                <label className="flex items-center gap-1.5 text-xs font-medium text-slate-200">
+                  <KeyRound className="h-3.5 w-3.5 text-amber-400" />
+                  API Key (BYOK)
+                </label>
+                {hasServerKeyForProvider ? (
+                  <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/15 px-2 py-0.5 text-[10px] font-medium text-emerald-300">
+                    <Check className="h-3 w-3" /> Server Env Aktif
+                  </span>
+                ) : (
+                  <span className="text-[10px] text-slate-400">
+                    Disimpan di browser
+                  </span>
+                )}
+              </div>
+              <div className="relative">
+                <input
+                  type={showKey ? "text" : "password"}
+                  value={activeApiKey}
+                  onChange={(e) => handleApiKeyChange(e.target.value)}
+                  placeholder={
+                    hasServerKeyForProvider
+                      ? "Opsional (sudah ada key / OIDC di Vercel)"
+                      : provider === "gateway"
+                        ? "Tempel AI Gateway API key (vck_...)"
+                        : provider === "gemini"
+                          ? "Tempel Gemini API key (AIza...)"
+                          : "Tempel OpenAI API key (sk-...)"
+                  }
+                  className="w-full rounded-lg border border-slate-700 bg-slate-800 py-2 pl-2.5 pr-9 text-xs text-white outline-none focus:border-amber-500"
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowKey((s) => !s)}
+                  className="absolute inset-y-0 right-2 flex items-center text-slate-400 hover:text-white"
+                  aria-label="Toggle API key visibility"
+                >
+                  {showKey ? (
+                    <EyeOff className="h-3.5 w-3.5" />
+                  ) : (
+                    <Eye className="h-3.5 w-3.5" />
+                  )}
+                </button>
+              </div>
+            </div>
+
+            {/* Prompt Input */}
+            <div>
+              <div className="mb-1.5 flex items-center justify-between">
+                <label className="text-xs font-medium text-slate-200">
+                  Prompt / Poin Skrip Video
+                </label>
+                <span className="text-[11px] text-slate-400">
+                  Bebas bahasa ID / EN
+                </span>
+              </div>
+              <textarea
+                rows={4}
+                value={prompt}
+                onChange={(e) => setPrompt(e.target.value)}
+                placeholder="Contoh: Saya sedang mereview mic wireless $25 untuk konten kreator. Buatkan 3 komentar yang memuji suaranya jernih di keramaian dan baterai awet 12 jam."
+                className="w-full rounded-xl border border-slate-700 bg-slate-800 p-3 text-xs leading-relaxed text-white placeholder:text-slate-500 outline-none focus:border-amber-500"
+              />
+              <div className="mt-2 flex flex-wrap gap-1.5">
+                {PROMPT_TEMPLATES.map((tpl) => (
+                  <button
+                    key={tpl.label}
+                    type="button"
+                    onClick={() => setPrompt(tpl.text)}
+                    className="rounded-md border border-slate-700 bg-slate-800/80 px-2 py-1 text-[10px] text-slate-300 hover:border-amber-500/60 hover:text-amber-300"
+                  >
+                    + {tpl.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {/* Generation Controls */}
+            <div className="grid grid-cols-3 gap-2">
+              <div>
+                <label className="mb-1 block text-[11px] text-slate-400">
+                  Jumlah
+                </label>
+                <select
+                  value={reviewCount}
+                  onChange={(e) => setReviewCount(Number(e.target.value))}
+                  className="w-full rounded-lg border border-slate-700 bg-slate-800 px-2 py-1.5 text-xs text-white outline-none focus:border-amber-500"
+                >
+                  {[1, 2, 3, 4, 5, 6, 8].map((n) => (
+                    <option key={n} value={n}>
+                      {n} review
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="mb-1 block text-[11px] text-slate-400">
+                  Bahasa Output
+                </label>
+                <select
+                  value={language}
+                  onChange={(e) =>
+                    setLanguage(e.target.value as ReviewLanguage)
+                  }
+                  className="w-full rounded-lg border border-slate-700 bg-slate-800 px-2 py-1.5 text-xs text-white outline-none focus:border-amber-500"
+                >
+                  <option value="English (US)">English (US)</option>
+                  <option value="Indonesian">Indonesia</option>
+                  <option value="English (UK)">English (UK)</option>
+                </select>
+              </div>
+              <div>
+                <label className="mb-1 block text-[11px] text-slate-400">
+                  Nuansa Rating
+                </label>
+                <select
+                  value={sentiment}
+                  onChange={(e) =>
+                    setSentiment(e.target.value as ReviewSentiment)
+                  }
+                  className="w-full rounded-lg border border-slate-700 bg-slate-800 px-2 py-1.5 text-xs text-white outline-none focus:border-amber-500"
+                >
+                  <option value="mostly-positive">Dominan 4-5★</option>
+                  <option value="all-five-star">Semua 5★</option>
+                  <option value="balanced">Seimbang 3-5★</option>
+                  <option value="critical-mix">Campur 1-5★</option>
+                </select>
+              </div>
+            </div>
+
+            <label className="flex cursor-pointer items-center gap-2 rounded-lg border border-slate-800 bg-slate-800/40 px-3 py-2 text-xs text-slate-300">
+              <input
+                type="checkbox"
+                checked={includeProductDetails}
+                onChange={(e) => setIncludeProductDetails(e.target.checked)}
+                className="h-3.5 w-3.5 accent-amber-500"
+              />
+              Sekalian generate judul, harga & deskripsi produk
+            </label>
+
+            {aiError && (
+              <div className="rounded-lg border border-rose-500/40 bg-rose-500/10 p-2.5 text-xs text-rose-200">
+                {aiError}
+              </div>
+            )}
+
+            {aiSuccess && (
+              <div className="rounded-lg border border-emerald-500/40 bg-emerald-500/10 p-2.5 text-xs text-emerald-200">
+                {aiSuccess}
+              </div>
+            )}
+
+            <div className="flex flex-col gap-2">
+              <button
+                type="button"
+                disabled={isGenerating}
+                onClick={() => handleGenerate("replace")}
+                className="flex w-full items-center justify-center gap-2 rounded-xl bg-amber-500 px-4 py-2.5 text-xs font-bold text-slate-950 shadow-lg shadow-amber-500/10 transition hover:bg-amber-400 disabled:opacity-50"
+              >
+                <Sparkles className="h-4 w-4" />
+                {isGenerating
+                  ? "Sedang Generate..."
+                  : "Generate & Ganti Semua Komentar"}
+              </button>
+
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  disabled={isGenerating}
+                  onClick={() => handleGenerate("append")}
+                  className="flex items-center justify-center gap-1.5 rounded-lg border border-slate-700 bg-slate-800 px-3 py-2 text-xs font-medium text-slate-200 hover:bg-slate-700 disabled:opacity-50"
+                >
+                  <Plus className="h-3.5 w-3.5" />
+                  Tambah ke Bawah
+                </button>
+                <button
+                  type="button"
+                  onClick={onLoadQuickSample}
+                  className="flex items-center justify-center gap-1.5 rounded-lg border border-slate-700 bg-slate-800 px-3 py-2 text-xs font-medium text-amber-300 hover:bg-slate-700"
+                >
+                  <Wand2 className="h-3.5 w-3.5" />
+                  Isi Contoh Cepat
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* TAB 2: PRODUCT EDITOR */}
+        {activeTab === "product" && (
+          <div className="space-y-4">
+            <div className="grid grid-cols-2 gap-2.5">
+              <div>
+                <label className="mb-1 block text-xs text-slate-400">
+                  Nama Toko / Header
+                </label>
+                <input
+                  type="text"
+                  value={product.storeBrand}
+                  onChange={(e) =>
+                    onUpdateProduct({ storeBrand: e.target.value })
+                  }
+                  className="w-full rounded-lg border border-slate-700 bg-slate-800 px-2.5 py-2 text-xs text-white outline-none focus:border-amber-500"
+                />
+              </div>
+              <div>
+                <label className="mb-1 block text-xs text-slate-400">
+                  Label Brand
+                </label>
+                <input
+                  type="text"
+                  value={product.brandLabel}
+                  onChange={(e) =>
+                    onUpdateProduct({ brandLabel: e.target.value })
+                  }
+                  className="w-full rounded-lg border border-slate-700 bg-slate-800 px-2.5 py-2 text-xs text-white outline-none focus:border-amber-500"
+                />
+              </div>
+            </div>
+
+            <div>
+              <label className="mb-1 block text-xs text-slate-400">
+                Judul Produk
+              </label>
+              <textarea
+                rows={3}
+                value={product.title}
+                onChange={(e) => onUpdateProduct({ title: e.target.value })}
+                className="w-full rounded-lg border border-slate-700 bg-slate-800 p-2.5 text-xs text-white outline-none focus:border-amber-500"
+              />
+            </div>
+
+            {/* Image Upload / URL */}
+            <div className="rounded-xl border border-slate-800 bg-slate-950/50 p-3 space-y-2.5">
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-medium text-slate-200">
+                  Gambar Produk
+                </span>
+                <button
+                  type="button"
+                  onClick={() =>
+                    onUpdateProduct({
+                      imageUrl: createSvgProductPlaceholder(product.title),
+                    })
+                  }
+                  className="text-[11px] text-slate-400 hover:text-amber-300"
+                >
+                  Reset Placeholder
+                </button>
+              </div>
+              <div className="flex items-center gap-2">
+                <label className="flex flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-lg border border-dashed border-slate-600 bg-slate-800/80 px-3 py-2 text-xs font-medium text-slate-200 hover:border-amber-500 hover:text-amber-300">
+                  <ImagePlus className="h-4 w-4" />
+                  Upload Gambar
+                  <input
+                    type="file"
+                    accept="image/*"
+                    className="hidden"
+                    onChange={(e) => {
+                      const file = e.target.files?.[0];
+                      if (file) {
+                        readImageAsDataUrl(file, (url) =>
+                          onUpdateProduct({ imageUrl: url })
+                        );
+                      }
+                    }}
+                  />
+                </label>
+              </div>
+              <input
+                type="text"
+                value={
+                  product.imageUrl.startsWith("data:") ? "" : product.imageUrl
+                }
+                onChange={(e) => onUpdateProduct({ imageUrl: e.target.value })}
+                placeholder="Atau tempel URL gambar (https://...)"
+                className="w-full rounded-lg border border-slate-700 bg-slate-800 px-2.5 py-1.5 text-xs text-white outline-none focus:border-amber-500"
+              />
+            </div>
+
+            {/* Pricing */}
+            <div className="grid grid-cols-3 gap-2">
+              <div>
+                <label className="mb-1 block text-xs text-slate-400">
+                  Harga
+                </label>
+                <input
+                  type="text"
+                  value={product.price}
+                  onChange={(e) => onUpdateProduct({ price: e.target.value })}
+                  className="w-full rounded-lg border border-slate-700 bg-slate-800 px-2.5 py-1.5 text-xs text-white outline-none focus:border-amber-500"
+                />
+              </div>
+              <div>
+                <label className="mb-1 block text-xs text-slate-400">
+                  Harga Coret
+                </label>
+                <input
+                  type="text"
+                  value={product.originalPrice}
+                  onChange={(e) =>
+                    onUpdateProduct({ originalPrice: e.target.value })
+                  }
+                  className="w-full rounded-lg border border-slate-700 bg-slate-800 px-2.5 py-1.5 text-xs text-white outline-none focus:border-amber-500"
+                />
+              </div>
+              <div>
+                <label className="mb-1 block text-xs text-slate-400">
+                  Diskon
+                </label>
+                <input
+                  type="text"
+                  value={product.discountBadge}
+                  onChange={(e) =>
+                    onUpdateProduct({ discountBadge: e.target.value })
+                  }
+                  className="w-full rounded-lg border border-slate-700 bg-slate-800 px-2.5 py-1.5 text-xs text-white outline-none focus:border-amber-500"
+                />
+              </div>
+            </div>
+
+            {/* Rating Mode */}
+            <div className="rounded-xl border border-slate-800 bg-slate-950/50 p-3 space-y-2.5">
+              <label className="flex cursor-pointer items-center justify-between text-xs text-slate-200">
+                <span>Hitung rating otomatis dari daftar review</span>
+                <input
+                  type="checkbox"
+                  checked={product.autoCalculateRating}
+                  onChange={(e) =>
+                    onUpdateProduct({ autoCalculateRating: e.target.checked })
+                  }
+                  className="h-4 w-4 accent-amber-500"
+                />
+              </label>
+              {!product.autoCalculateRating && (
+                <div className="grid grid-cols-2 gap-2 pt-1">
+                  <div>
+                    <label className="mb-1 block text-[11px] text-slate-400">
+                      Rating Manual (1-5)
+                    </label>
+                    <input
+                      type="number"
+                      step="0.1"
+                      min="1"
+                      max="5"
+                      value={product.manualRating}
+                      onChange={(e) =>
+                        onUpdateProduct({
+                          manualRating: Number(e.target.value) || 4.8,
+                        })
+                      }
+                      className="w-full rounded-lg border border-slate-700 bg-slate-800 px-2.5 py-1.5 text-xs text-white"
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-[11px] text-slate-400">
+                      Jumlah Ratings
+                    </label>
+                    <input
+                      type="number"
+                      min="1"
+                      value={product.manualReviewCount}
+                      onChange={(e) =>
+                        onUpdateProduct({
+                          manualReviewCount: Number(e.target.value) || 100,
+                        })
+                      }
+                      className="w-full rounded-lg border border-slate-700 bg-slate-800 px-2.5 py-1.5 text-xs text-white"
+                    />
+                  </div>
+                </div>
+              )}
+            </div>
+
+            {/* Bullets */}
+            <div className="space-y-2">
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-medium text-slate-200">
+                  Poin Fitur (About This Item)
+                </span>
+                <button
+                  type="button"
+                  onClick={() =>
+                    onUpdateProduct({
+                      bullets: [...product.bullets, "New product highlight."],
+                    })
+                  }
+                  className="inline-flex items-center gap-1 text-xs text-amber-400 hover:text-amber-300"
+                >
+                  <Plus className="h-3.5 w-3.5" /> Tambah Poin
+                </button>
+              </div>
+              {product.bullets.map((b, idx) => (
+                <div key={idx} className="flex gap-1.5">
+                  <textarea
+                    rows={2}
+                    value={b}
+                    onChange={(e) => {
+                      const next = [...product.bullets];
+                      next[idx] = e.target.value;
+                      onUpdateProduct({ bullets: next });
+                    }}
+                    className="flex-1 rounded-lg border border-slate-700 bg-slate-800 p-2 text-xs text-white outline-none focus:border-amber-500"
+                  />
+                  <button
+                    type="button"
+                    onClick={() =>
+                      onUpdateProduct({
+                        bullets: product.bullets.filter((_, i) => i !== idx),
+                      })
+                    }
+                    className="self-start rounded-lg border border-slate-700 p-2 text-slate-400 hover:border-rose-500/50 hover:text-rose-400"
+                    title="Hapus poin"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {/* TAB 3: REVIEWS EDITOR */}
+        {activeTab === "reviews" && (
+          <div className="space-y-3">
+            <button
+              type="button"
+              onClick={handleAddBlankReview}
+              className="flex w-full items-center justify-center gap-2 rounded-xl border border-dashed border-amber-500/50 bg-amber-500/10 py-2.5 text-xs font-semibold text-amber-300 hover:bg-amber-500/20"
+            >
+              <Plus className="h-4 w-4" />
+              Tambah Komentar Manual
+            </button>
+
+            {reviews.map((rev, index) => {
+              const isOpen = expandedReviewId === rev.id;
+              return (
+                <div
+                  key={rev.id}
+                  className="overflow-hidden rounded-xl border border-slate-800 bg-slate-950/60"
+                >
+                  <div
+                    onClick={() =>
+                      setExpandedReviewId(isOpen ? null : rev.id)
+                    }
+                    className="flex cursor-pointer items-center justify-between gap-2 px-3 py-2.5 hover:bg-slate-800/60"
+                  >
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center gap-2">
+                        <span className="truncate text-xs font-semibold text-white">
+                          {rev.authorName}
+                        </span>
+                        <span className="inline-flex items-center gap-0.5 rounded bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-bold text-amber-300">
+                          {rev.rating}★
+                        </span>
+                      </div>
+                      <p className="truncate text-[11px] text-slate-400">
+                        {rev.title}
+                      </p>
+                    </div>
+                    <div
+                      className="flex items-center gap-1"
+                      onClick={(e) => e.stopPropagation()}
+                    >
+                      <button
+                        type="button"
+                        onClick={() => moveReview(index, -1)}
+                        disabled={index === 0}
+                        className="rounded p-1 text-slate-400 hover:bg-slate-800 hover:text-white disabled:opacity-30"
+                        title="Naikkan"
+                      >
+                        <ArrowUp className="h-3.5 w-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => moveReview(index, 1)}
+                        disabled={index === reviews.length - 1}
+                        className="rounded p-1 text-slate-400 hover:bg-slate-800 hover:text-white disabled:opacity-30"
+                        title="Turunkan"
+                      >
+                        <ArrowDown className="h-3.5 w-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => duplicateReview(rev, index)}
+                        className="rounded p-1 text-slate-400 hover:bg-slate-800 hover:text-white"
+                        title="Duplikat"
+                      >
+                        <Copy className="h-3.5 w-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => deleteReview(rev.id)}
+                        className="rounded p-1 text-slate-400 hover:bg-rose-500/20 hover:text-rose-400"
+                        title="Hapus"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+                  </div>
+
+                  {isOpen && (
+                    <div className="space-y-3 border-t border-slate-800 p-3">
+                      <div className="grid grid-cols-2 gap-2">
+                        <div>
+                          <label className="mb-1 block text-[11px] text-slate-400">
+                            Nama Reviewer
+                          </label>
+                          <input
+                            type="text"
+                            value={rev.authorName}
+                            onChange={(e) =>
+                              onUpdateReview(rev.id, {
+                                authorName: e.target.value,
+                              })
+                            }
+                            className="w-full rounded-lg border border-slate-700 bg-slate-800 px-2.5 py-1.5 text-xs text-white"
+                          />
+                        </div>
+                        <div>
+                          <label className="mb-1 block text-[11px] text-slate-400">
+                            Rating Bintang
+                          </label>
+                          <div className="flex items-center gap-1 pt-1">
+                            {[1, 2, 3, 4, 5].map((star) => (
+                              <button
+                                key={star}
+                                type="button"
+                                onClick={() =>
+                                  onUpdateReview(rev.id, { rating: star })
+                                }
+                                className="p-0.5"
+                              >
+                                <Star
+                                  className={`h-4 w-4 ${
+                                    star <= rev.rating
+                                      ? "fill-amber-400 text-amber-400"
+                                      : "text-slate-600"
+                                  }`}
+                                />
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+                      </div>
+
+                      <div>
+                        <label className="mb-1 block text-[11px] text-slate-400">
+                          Judul Review
+                        </label>
+                        <input
+                          type="text"
+                          value={rev.title}
+                          onChange={(e) =>
+                            onUpdateReview(rev.id, { title: e.target.value })
+                          }
+                          className="w-full rounded-lg border border-slate-700 bg-slate-800 px-2.5 py-1.5 text-xs text-white"
+                        />
+                      </div>
+
+                      <div>
+                        <label className="mb-1 block text-[11px] text-slate-400">
+                          Isi Komentar
+                        </label>
+                        <textarea
+                          rows={3}
+                          value={rev.body}
+                          onChange={(e) =>
+                            onUpdateReview(rev.id, { body: e.target.value })
+                          }
+                          className="w-full rounded-lg border border-slate-700 bg-slate-800 p-2 text-xs text-white"
+                        />
+                      </div>
+
+                      <div className="grid grid-cols-2 gap-2">
+                        <div>
+                          <label className="mb-1 block text-[11px] text-slate-400">
+                            Tanggal
+                          </label>
+                          <input
+                            type="text"
+                            value={rev.dateText}
+                            onChange={(e) =>
+                              onUpdateReview(rev.id, {
+                                dateText: e.target.value,
+                              })
+                            }
+                            className="w-full rounded-lg border border-slate-700 bg-slate-800 px-2.5 py-1.5 text-xs text-white"
+                          />
+                        </div>
+                        <div>
+                          <label className="mb-1 block text-[11px] text-slate-400">
+                            Negara
+                          </label>
+                          <input
+                            type="text"
+                            value={rev.country}
+                            onChange={(e) =>
+                              onUpdateReview(rev.id, {
+                                country: e.target.value,
+                              })
+                            }
+                            className="w-full rounded-lg border border-slate-700 bg-slate-800 px-2.5 py-1.5 text-xs text-white"
+                          />
+                        </div>
+                      </div>
+
+                      <div className="grid grid-cols-2 gap-2">
+                        <div>
+                          <label className="mb-1 block text-[11px] text-slate-400">
+                            Varian Produk
+                          </label>
+                          <input
+                            type="text"
+                            value={rev.variant}
+                            onChange={(e) =>
+                              onUpdateReview(rev.id, {
+                                variant: e.target.value,
+                              })
+                            }
+                            className="w-full rounded-lg border border-slate-700 bg-slate-800 px-2.5 py-1.5 text-xs text-white"
+                          />
+                        </div>
+                        <div>
+                          <label className="mb-1 block text-[11px] text-slate-400">
+                            Jumlah Helpful
+                          </label>
+                          <input
+                            type="number"
+                            min={0}
+                            value={rev.helpfulCount}
+                            onChange={(e) =>
+                              onUpdateReview(rev.id, {
+                                helpfulCount: Math.max(
+                                  0,
+                                  Number(e.target.value) || 0
+                                ),
+                              })
+                            }
+                            className="w-full rounded-lg border border-slate-700 bg-slate-800 px-2.5 py-1.5 text-xs text-white"
+                          />
+                        </div>
+                      </div>
+
+                      <div className="flex items-center justify-between pt-1">
+                        <label className="flex cursor-pointer items-center gap-2 text-xs text-slate-300">
+                          <input
+                            type="checkbox"
+                            checked={rev.verifiedPurchase}
+                            onChange={(e) =>
+                              onUpdateReview(rev.id, {
+                                verifiedPurchase: e.target.checked,
+                              })
+                            }
+                            className="accent-amber-500"
+                          />
+                          Verified Purchase
+                        </label>
+
+                        <div className="flex items-center gap-2">
+                          {rev.imageUrl && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                onUpdateReview(rev.id, { imageUrl: undefined })
+                              }
+                              className="text-[11px] text-rose-400 hover:underline"
+                            >
+                              Hapus Foto
+                            </button>
+                          )}
+                          <label className="cursor-pointer rounded-md border border-slate-700 bg-slate-800 px-2 py-1 text-[11px] text-slate-200 hover:border-amber-500">
+                            + Foto Review
+                            <input
+                              type="file"
+                              accept="image/*"
+                              className="hidden"
+                              onChange={(e) => {
+                                const file = e.target.files?.[0];
+                                if (file) {
+                                  readImageAsDataUrl(file, (url) =>
+                                    onUpdateReview(rev.id, { imageUrl: url })
+                                  );
+                                }
+                              }}
+                            />
+                          </label>
+                        </div>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        )}
+
+        {/* TAB 4: DISPLAY & TEMPLATE */}
+        {activeTab === "display" && (
+          <div className="space-y-5">
+            <div>
+              <span className="mb-2 flex items-center gap-1.5 text-xs font-semibold text-slate-200">
+                <LayoutTemplate className="h-3.5 w-3.5 text-amber-400" />
+                Pilih Template Desain
+              </span>
+              <div className="space-y-2">
+                {(
+                  [
+                    {
+                      id: "amazon-product-page",
+                      title: "Halaman Produk Lengkap",
+                      desc: "Navbar, galeri produk, harga, poin fitur, dan bagian customer reviews.",
+                    },
+                    {
+                      id: "amazon-reviews-focus",
+                      title: "Fokus Customer Reviews",
+                      desc: "Tampilan bersih khusus rating bintang & daftar komentar untuk close-up video.",
+                    },
+                    {
+                      id: "video-overlay-cards",
+                      title: "Kartu Overlay Video",
+                      desc: "Kartu komentar mengambang dengan opsi Dark / Green Screen untuk CapCut/Premiere.",
+                    },
+                  ] as { id: TemplateId; title: string; desc: string }[]
+                ).map((tpl) => {
+                  const selected = display.template === tpl.id;
+                  return (
+                    <button
+                      key={tpl.id}
+                      type="button"
+                      onClick={() => onUpdateDisplay({ template: tpl.id })}
+                      className={`w-full rounded-xl border p-3 text-left transition ${
+                        selected
+                          ? "border-amber-500 bg-amber-500/15"
+                          : "border-slate-800 bg-slate-950/60 hover:border-slate-700"
+                      }`}
+                    >
+                      <div className="text-xs font-bold text-white">
+                        {tpl.title}
+                      </div>
+                      <div className="mt-0.5 text-[11px] text-slate-400">
+                        {tpl.desc}
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* Viewport */}
+            <div>
+              <span className="mb-2 block text-xs font-semibold text-slate-200">
+                Ukuran Layar / Rasio Video
+              </span>
+              <div className="grid grid-cols-3 gap-2">
+                {(
+                  [
+                    { id: "desktop", label: "Desktop 16:9" },
+                    { id: "mobile", label: "Mobile" },
+                    { id: "shorts", label: "Shorts 9:16" },
+                  ] as { id: ViewportMode; label: string }[]
+                ).map((vp) => (
+                  <button
+                    key={vp.id}
+                    type="button"
+                    onClick={() => onUpdateDisplay({ viewport: vp.id })}
+                    className={`rounded-lg border px-2 py-2 text-xs font-medium ${
+                      display.viewport === vp.id
+                        ? "border-amber-500 bg-amber-500 text-slate-950"
+                        : "border-slate-700 bg-slate-800 text-slate-300 hover:bg-slate-700"
+                    }`}
+                  >
+                    {vp.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {/* Background (especially useful for Overlay Cards) */}
+            <div>
+              <span className="mb-2 block text-xs font-semibold text-slate-200">
+                Background Canvas (Mode Overlay)
+              </span>
+              <div className="grid grid-cols-2 gap-2">
+                {(
+                  [
+                    { id: "default", label: "Marketplace Putih" },
+                    { id: "dark-studio", label: "Dark Studio" },
+                    { id: "chroma-green", label: "Green Screen" },
+                    { id: "clean-white", label: "Clean White" },
+                  ] as { id: CanvasBackground; label: string }[]
+                ).map((bg) => (
+                  <button
+                    key={bg.id}
+                    type="button"
+                    onClick={() => onUpdateDisplay({ background: bg.id })}
+                    className={`rounded-lg border px-2.5 py-2 text-xs font-medium ${
+                      display.background === bg.id
+                        ? "border-amber-500 bg-amber-500/20 text-amber-300"
+                        : "border-slate-700 bg-slate-800 text-slate-300 hover:bg-slate-700"
+                    }`}
+                  >
+                    {bg.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {/* Zoom */}
+            <div>
+              <div className="mb-1 flex items-center justify-between text-xs">
+                <span className="flex items-center gap-1.5 font-semibold text-slate-200">
+                  <SlidersHorizontal className="h-3.5 w-3.5 text-amber-400" />
+                  Zoom Preview
+                </span>
+                <span className="font-mono text-amber-300">
+                  {display.zoom}%
+                </span>
+              </div>
+              <input
+                type="range"
+                min={50}
+                max={125}
+                step={5}
+                value={display.zoom}
+                onChange={(e) =>
+                  onUpdateDisplay({ zoom: Number(e.target.value) })
+                }
+                className="w-full accent-amber-500"
+              />
+            </div>
+
+            {/* Toggles */}
+            <div className="space-y-2 rounded-xl border border-slate-800 bg-slate-950/60 p-3 text-xs text-slate-300">
+              <label className="flex cursor-pointer items-center justify-between">
+                <span>Klik teks di preview untuk edit langsung</span>
+                <input
+                  type="checkbox"
+                  checked={display.inlineEditEnabled}
+                  onChange={(e) =>
+                    onUpdateDisplay({ inlineEditEnabled: e.target.checked })
+                  }
+                  className="accent-amber-500"
+                />
+              </label>
+              <label className="flex cursor-pointer items-center justify-between">
+                <span>Tampilkan Header Navbar Toko</span>
+                <input
+                  type="checkbox"
+                  checked={display.showNavbar}
+                  onChange={(e) =>
+                    onUpdateDisplay({ showNavbar: e.target.checked })
+                  }
+                  className="accent-amber-500"
+                />
+              </label>
+              <label className="flex cursor-pointer items-center justify-between">
+                <span>Tampilkan Diagram Bintang (5★-1★)</span>
+                <input
+                  type="checkbox"
+                  checked={display.showRatingBreakdown}
+                  onChange={(e) =>
+                    onUpdateDisplay({ showRatingBreakdown: e.target.checked })
+                  }
+                  className="accent-amber-500"
+                />
+              </label>
+              <label className="flex cursor-pointer items-center justify-between">
+                <span>Tampilkan Tombol Helpful</span>
+                <input
+                  type="checkbox"
+                  checked={display.showHelpfulButtons}
+                  onChange={(e) =>
+                    onUpdateDisplay({ showHelpfulButtons: e.target.checked })
+                  }
+                  className="accent-amber-500"
+                />
+              </label>
+            </div>
+          </div>
+        )}
+      </div>
+    </aside>
+  );
+}
