@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import {
   ArrowDown,
   ArrowUp,
@@ -14,6 +14,7 @@ import {
   MessageSquarePlus,
   Package,
   Plus,
+  RefreshCw,
   SlidersHorizontal,
   Sparkles,
   Star,
@@ -22,6 +23,7 @@ import {
 } from "lucide-react";
 import {
   AIProvider,
+  AIModelOption,
   CanvasBackground,
   ProductData,
   ReviewItem,
@@ -70,6 +72,61 @@ const PROMPT_TEMPLATES = [
   },
 ];
 
+function isLegacyModel(provider: AIProvider, modelId: string): boolean {
+  const id = modelId.trim();
+  if (!id) return false;
+
+  if (provider === "openai") {
+    return (
+      /^gpt-3\.5/i.test(id) ||
+      /-(0301|0314|0613|1106)$/i.test(id) ||
+      /-preview$/i.test(id)
+    );
+  }
+
+  if (provider === "gemini") {
+    return /^gemini-1\./i.test(id) || /-001$/i.test(id);
+  }
+
+  // gateway
+  return /gpt-3\.5/i.test(id) || /-(0301|0314|0613|1106)$/i.test(id);
+}
+
+function pickPreferredModel(provider: AIProvider, models: AIModelOption[]): string {
+  const ids = models.map((m) => m.id);
+
+  const preferred: string[] =
+    provider === "openai"
+      ? [
+          "gpt-4.1-mini",
+          "gpt-4.1",
+          "gpt-4o-mini",
+          "gpt-4o",
+          "o3-mini",
+          "o3",
+        ]
+      : provider === "gemini"
+        ? [
+            "gemini-2.5-flash",
+            "gemini-2.5-pro",
+            "gemini-2.0-flash",
+            "gemini-2.0-pro",
+          ]
+        : [
+            "openai/gpt-4.1-mini",
+            "openai/gpt-4o-mini",
+            "google/gemini-2.5-flash",
+            "google/gemini-2.0-flash",
+          ];
+
+  return (
+    preferred.find((id) => ids.includes(id)) ||
+    models.find((m) => !isLegacyModel(provider, m.id))?.id ||
+    models[0]?.id ||
+    ""
+  );
+}
+
 function readImageAsDataUrl(
   file: File,
   callback: (dataUrl: string) => void
@@ -98,28 +155,28 @@ export function EditorSidebar({
 }: EditorSidebarProps) {
   // AI Generator state
   const [provider, setProvider] = useState<AIProvider>("gemini");
-  const [model, setModel] = useState("gemini-2.5-flash");
-  const [gatewayKey, setGatewayKey] = useState(() =>
-    typeof window !== "undefined"
-      ? localStorage.getItem("rms_gateway_key") || ""
-      : ""
-  );
-  const [geminiKey, setGeminiKey] = useState(() =>
-    typeof window !== "undefined"
-      ? localStorage.getItem("rms_gemini_key") || ""
-      : ""
-  );
-  const [openaiKey, setOpenaiKey] = useState(() =>
-    typeof window !== "undefined"
-      ? localStorage.getItem("rms_openai_key") || ""
-      : ""
-  );
+  const [model, setModel] = useState("");
+  const [availableModels, setAvailableModels] = useState<AIModelOption[]>([]);
+  const [isLoadingModels, setIsLoadingModels] = useState(false);
+  const [modelsError, setModelsError] = useState<string | null>(null);
+  const [modelsRefreshVersion, setModelsRefreshVersion] = useState(0);
+  const [keysLoaded, setKeysLoaded] = useState(false);
+  const [gatewayKey, setGatewayKey] = useState("");
+  const [geminiKey, setGeminiKey] = useState("");
+  const [openaiKey, setOpenaiKey] = useState("");
   const [showKey, setShowKey] = useState(false);
   const [prompt, setPrompt] = useState("");
   const [reviewCount, setReviewCount] = useState(3);
   const [language, setLanguage] = useState<ReviewLanguage>("English (US)");
   const [sentiment, setSentiment] =
     useState<ReviewSentiment>("mostly-positive");
+  const [ratingMode, setRatingMode] = useState<
+    "sentiment" | "exact" | "mix"
+  >("sentiment");
+  const [exactRating, setExactRating] = useState(5);
+  const [ratingDistribution, setRatingDistribution] = useState<
+    Record<1 | 2 | 3 | 4 | 5, number>
+  >(() => ({ 5: 3, 4: 0, 3: 0, 2: 0, 1: 0 }));
   const [includeProductDetails, setIncludeProductDetails] = useState(false);
   const [isGenerating, setIsGenerating] = useState(false);
   const [aiError, setAiError] = useState<string | null>(null);
@@ -127,6 +184,38 @@ export function EditorSidebar({
   const [expandedReviewId, setExpandedReviewId] = useState<string | null>(
     reviews[0]?.id ?? null
   );
+
+  useEffect(() => {
+    setGatewayKey(localStorage.getItem("rms_gateway_key") || "");
+    setGeminiKey(localStorage.getItem("rms_gemini_key") || "");
+    setOpenaiKey(localStorage.getItem("rms_openai_key") || "");
+    setModel(localStorage.getItem("rms_gemini_model") || "");
+    setKeysLoaded(true);
+  }, []);
+
+  useEffect(() => {
+    setRatingDistribution((prev) => {
+      const total = (Object.values(prev) as number[]).reduce(
+        (sum, value) => sum + (Number.isFinite(value) ? value : 0),
+        0
+      );
+
+      if (reviewCount <= 0) {
+        return { 5: 0, 4: 0, 3: 0, 2: 0, 1: 0 };
+      }
+
+      if (total === reviewCount) return prev;
+
+      const next = { ...prev };
+      if (total === 0) {
+        return { 5: reviewCount, 4: 0, 3: 0, 2: 0, 1: 0 };
+      }
+
+      const remainder = reviewCount - total;
+      next[5] = Math.max(0, (next[5] || 0) + remainder);
+      return next;
+    });
+  }, [reviewCount]);
 
   const activeApiKey =
     provider === "gateway"
@@ -143,14 +232,18 @@ export function EditorSidebar({
 
   const handleProviderChange = (next: AIProvider) => {
     setProvider(next);
-    setModel(
-      next === "gateway"
-        ? "google/gemini-2.5-flash"
-        : next === "gemini"
-          ? "gemini-2.5-flash"
-          : "gpt-4o-mini"
-    );
+    const saved = localStorage.getItem(`rms_${next}_model`) || "";
+    setModel(isLegacyModel(next, saved) ? "" : saved);
     setAiError(null);
+  };
+
+  const handleModelChange = (next: string) => {
+    setModel(next);
+    if (next) {
+      localStorage.setItem(`rms_${provider}_model`, next);
+    } else {
+      localStorage.removeItem(`rms_${provider}_model`);
+    }
   };
 
   const handleApiKeyChange = (val: string) => {
@@ -172,6 +265,83 @@ export function EditorSidebar({
     }
   };
 
+  useEffect(() => {
+    if (!keysLoaded) return;
+    if (provider !== "gateway" && !activeApiKey && !hasServerKeyForProvider) {
+      setAvailableModels([]);
+      setModelsError(null);
+      setIsLoadingModels(false);
+      return;
+    }
+
+    const controller = new AbortController();
+    const timeout = window.setTimeout(async () => {
+      setIsLoadingModels(true);
+      setModelsError(null);
+      try {
+        const response = await fetch("/api/models", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            provider,
+            apiKey: activeApiKey.trim() || undefined,
+          }),
+          signal: controller.signal,
+        });
+        const data = (await response.json()) as {
+          models?: AIModelOption[];
+          error?: string;
+        };
+        if (!response.ok) {
+          throw new Error(data.error || "Gagal memuat daftar model.");
+        }
+        if (!Array.isArray(data.models) || data.models.length === 0) {
+          throw new Error("Provider tidak mengembalikan model yang tersedia.");
+        }
+
+        setAvailableModels(data.models);
+        const savedModel = localStorage.getItem(`rms_${provider}_model`) || "";
+        const preferredModel = pickPreferredModel(provider, data.models);
+
+        const selectedModel =
+          savedModel &&
+          data.models.some((item) => item.id === savedModel) &&
+          !isLegacyModel(provider, savedModel)
+            ? savedModel
+            : preferredModel;
+
+        setModel(selectedModel);
+        if (selectedModel) {
+          localStorage.setItem(`rms_${provider}_model`, selectedModel);
+        }
+      } catch (error) {
+        if (!controller.signal.aborted) {
+          setAvailableModels([]);
+          setModelsError(
+            error instanceof Error
+              ? error.message
+              : "Gagal memuat daftar model."
+          );
+        }
+      } finally {
+        if (!controller.signal.aborted) {
+          setIsLoadingModels(false);
+        }
+      }
+    }, 350);
+
+    return () => {
+      window.clearTimeout(timeout);
+      controller.abort();
+    };
+  }, [
+    activeApiKey,
+    hasServerKeyForProvider,
+    keysLoaded,
+    modelsRefreshVersion,
+    provider,
+  ]);
+
   const handleGenerate = async (mode: "replace" | "append") => {
     setAiError(null);
     setAiSuccess(null);
@@ -192,6 +362,9 @@ export function EditorSidebar({
           count: reviewCount,
           language,
           sentiment,
+          exactRating: ratingMode === "exact" ? exactRating : undefined,
+          ratingDistribution:
+            ratingMode === "mix" ? ratingDistribution : undefined,
           includeProductDetails,
           provider,
           apiKey: activeApiKey.trim() || undefined,
@@ -356,24 +529,56 @@ export function EditorSidebar({
                 </select>
               </div>
               <div>
-                <label className="mb-1 block text-xs font-medium text-slate-300">
-                  Model
-                </label>
+                <div className="mb-1 flex items-center justify-between">
+                  <label
+                    htmlFor="ai-model"
+                    className="text-xs font-medium text-slate-300"
+                  >
+                    Model
+                  </label>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setModelsRefreshVersion((version) => version + 1)
+                    }
+                    disabled={isLoadingModels}
+                    className="inline-flex items-center gap-1 text-[10px] text-slate-400 hover:text-amber-300 disabled:opacity-50"
+                    title="Perbarui daftar model dari provider"
+                  >
+                    <RefreshCw
+                      className={`h-3 w-3 ${
+                        isLoadingModels ? "animate-spin" : ""
+                      }`}
+                    />
+                    Refresh
+                  </button>
+                </div>
                 <input
+                  id="ai-model"
+                  list={`ai-models-${provider}`}
                   type="text"
                   value={model}
-                  onChange={(e) => setModel(e.target.value)}
-                  placeholder={
-                    provider === "gateway"
-                      ? "google/gemini-2.5-flash"
-                      : provider === "gemini"
-                        ? "gemini-2.5-flash"
-                        : "gpt-4o-mini"
-                  }
+                  onChange={(e) => handleModelChange(e.target.value)}
+                  placeholder={isLoadingModels ? "Memuat model..." : "Pilih atau masukkan model"}
                   className="w-full rounded-lg border border-slate-700 bg-slate-800 px-2.5 py-2 text-xs text-white outline-none focus:border-amber-500"
                 />
+                <datalist id={`ai-models-${provider}`}>
+                  {availableModels.map((option) => (
+                    <option key={option.id} value={option.id}>
+                      {option.name}
+                    </option>
+                  ))}
+                </datalist>
               </div>
             </div>
+            {modelsError && (
+              <p className="text-[11px] text-rose-300">{modelsError}</p>
+            )}
+            {!modelsError && availableModels.length > 0 && (
+              <p className="-mt-3 text-[10px] text-slate-500">
+                {availableModels.length} model ditemukan untuk provider ini.
+              </p>
+            )}
 
             {/* BYOK API Key */}
             <div className="rounded-xl border border-slate-800 bg-slate-950/50 p-3 space-y-2">
@@ -455,7 +660,7 @@ export function EditorSidebar({
             </div>
 
             {/* Generation Controls */}
-            <div className="grid grid-cols-3 gap-2">
+            <div className="grid grid-cols-2 gap-2">
               <div>
                 <label className="mb-1 block text-[11px] text-slate-400">
                   Jumlah
@@ -490,20 +695,116 @@ export function EditorSidebar({
               </div>
               <div>
                 <label className="mb-1 block text-[11px] text-slate-400">
-                  Nuansa Rating
+                  Mode Rating
                 </label>
                 <select
-                  value={sentiment}
+                  value={ratingMode}
                   onChange={(e) =>
-                    setSentiment(e.target.value as ReviewSentiment)
+                    setRatingMode(e.target.value as "sentiment" | "exact" | "mix")
                   }
                   className="w-full rounded-lg border border-slate-700 bg-slate-800 px-2 py-1.5 text-xs text-white outline-none focus:border-amber-500"
                 >
-                  <option value="mostly-positive">Dominan 4-5★</option>
-                  <option value="all-five-star">Semua 5★</option>
-                  <option value="balanced">Seimbang 3-5★</option>
-                  <option value="critical-mix">Campur 1-5★</option>
+                  <option value="sentiment">Nuansa rating</option>
+                  <option value="exact">Semua sama (pilih bintang)</option>
+                  <option value="mix">Campuran (atur jumlah per bintang)</option>
                 </select>
+              </div>
+              <div>
+                <label className="mb-1 block text-[11px] text-slate-400">
+                  {ratingMode === "exact"
+                    ? "Bintang untuk semua review"
+                    : ratingMode === "mix"
+                      ? "Komposisi rating"
+                      : "Nuansa"}
+                </label>
+
+                {ratingMode === "exact" ? (
+                  <select
+                    value={exactRating}
+                    onChange={(e) => setExactRating(Number(e.target.value))}
+                    className="w-full rounded-lg border border-slate-700 bg-slate-800 px-2 py-1.5 text-xs text-white outline-none focus:border-amber-500"
+                  >
+                    {[1, 2, 3, 4, 5].map((rating) => (
+                      <option key={rating} value={rating}>
+                        {rating} bintang
+                      </option>
+                    ))}
+                  </select>
+                ) : ratingMode === "mix" ? (
+                  <div className="rounded-lg border border-slate-700 bg-slate-900/50 p-2.5">
+                    <div className="grid grid-cols-5 gap-1.5">
+                      {([5, 4, 3, 2, 1] as const).map((star) => (
+                        <label key={star} className="space-y-1 text-[10px] text-slate-400">
+                          <span className="block text-center">{star}★</span>
+                          <input
+                            type="number"
+                            min={0}
+                            max={reviewCount}
+                            value={ratingDistribution[star]}
+                            onChange={(e) => {
+                              const raw = Number(e.target.value);
+                              setRatingDistribution((prev) => {
+                                const safeRaw = Number.isFinite(raw) ? Math.max(0, raw) : 0;
+                                const clamped = Math.min(reviewCount, Math.floor(safeRaw));
+
+                                const next = { ...prev, [star]: clamped } as Record<
+                                  1 | 2 | 3 | 4 | 5,
+                                  number
+                                >;
+                                let sum = (Object.values(next) as number[]).reduce(
+                                  (s, v) => s + v,
+                                  0
+                                );
+
+                                if (sum < reviewCount) {
+                                  next[5] = Math.max(0, (next[5] || 0) + (reviewCount - sum));
+                                  return next;
+                                }
+
+                                let overflow = sum - reviewCount;
+                                if (overflow > 0) {
+                                  const order = [5, 4, 3, 2, 1] as const;
+                                  for (const bucket of order) {
+                                    if (bucket === star) continue;
+                                    if (overflow <= 0) break;
+                                    const take = Math.min(overflow, next[bucket] || 0);
+                                    next[bucket] = Math.max(0, (next[bucket] || 0) - take);
+                                    overflow -= take;
+                                  }
+                                }
+
+                                sum = (Object.values(next) as number[]).reduce(
+                                  (s, v) => s + v,
+                                  0
+                                );
+                                if (sum < reviewCount) {
+                                  next[5] = Math.max(0, (next[5] || 0) + (reviewCount - sum));
+                                }
+
+                                return next;
+                              });
+                            }}
+                            className="w-full rounded-md border border-slate-700 bg-slate-800 px-1.5 py-1 text-[11px] text-white outline-none focus:border-amber-500"
+                          />
+                        </label>
+                      ))}
+                    </div>
+                    <p className="mt-2 text-[10px] text-slate-500">
+                      Total harus sama dengan <span className="text-slate-300">Jumlah</span>.
+                    </p>
+                  </div>
+                ) : (
+                  <select
+                    value={sentiment}
+                    onChange={(e) => setSentiment(e.target.value as ReviewSentiment)}
+                    className="w-full rounded-lg border border-slate-700 bg-slate-800 px-2 py-1.5 text-xs text-white outline-none focus:border-amber-500"
+                  >
+                    <option value="mostly-positive">Dominan 4-5★</option>
+                    <option value="all-five-star">Semua 5★</option>
+                    <option value="balanced">Seimbang 3-5★</option>
+                    <option value="critical-mix">Campur 1-5★</option>
+                  </select>
+                )}
               </div>
             </div>
 
@@ -1077,6 +1378,130 @@ export function EditorSidebar({
         {/* TAB 4: DISPLAY & TEMPLATE */}
         {activeTab === "display" && (
           <div className="space-y-5">
+            {display.template === "amazon-single-review" && (
+              <section className="space-y-3 rounded-xl border border-amber-500/30 bg-amber-500/5 p-3">
+                <h3 className="text-xs font-semibold text-amber-200">
+                  Kustomisasi Amazon Customer Review
+                </h3>
+                <div>
+                  <label className="mb-1 block text-[11px] text-slate-400">
+                    Nama akun di header
+                  </label>
+                  <input
+                    type="text"
+                    value={product.accountName || "Latif"}
+                    onChange={(e) =>
+                      onUpdateProduct({ accountName: e.target.value })
+                    }
+                    className="w-full rounded-lg border border-slate-700 bg-slate-800 px-2.5 py-1.5 text-xs text-white"
+                  />
+                </div>
+
+                <label className="flex cursor-pointer items-center justify-between text-[11px] text-slate-300">
+                  <span>Hitung Global Rating dari daftar review</span>
+                  <input
+                    type="checkbox"
+                    checked={product.autoCalculateRating}
+                    onChange={(e) =>
+                      onUpdateProduct({
+                        autoCalculateRating: e.target.checked,
+                      })
+                    }
+                    className="h-4 w-4 accent-amber-500"
+                  />
+                </label>
+
+                {!product.autoCalculateRating && (
+                  <>
+                    <div className="grid grid-cols-2 gap-2">
+                      <div>
+                        <label className="mb-1 block text-[11px] text-slate-400">
+                          Rata-rata rating (1-5)
+                        </label>
+                        <input
+                          type="number"
+                          step="0.1"
+                          min="1"
+                          max="5"
+                          value={product.manualRating}
+                          onChange={(e) =>
+                            onUpdateProduct({
+                              manualRating: Math.min(
+                                5,
+                                Math.max(1, Number(e.target.value) || 1)
+                              ),
+                            })
+                          }
+                          className="w-full rounded-lg border border-slate-700 bg-slate-800 px-2.5 py-1.5 text-xs text-white"
+                        />
+                      </div>
+                      <div>
+                        <label className="mb-1 block text-[11px] text-slate-400">
+                          Jumlah Global Ratings
+                        </label>
+                        <input
+                          type="number"
+                          min="0"
+                          value={product.manualReviewCount}
+                          onChange={(e) =>
+                            onUpdateProduct({
+                              manualReviewCount: Math.max(
+                                0,
+                                Number(e.target.value) || 0
+                              ),
+                            })
+                          }
+                          className="w-full rounded-lg border border-slate-700 bg-slate-800 px-2.5 py-1.5 text-xs text-white"
+                        />
+                      </div>
+                    </div>
+                    <div>
+                      <span className="mb-1 block text-[11px] text-slate-400">
+                        Distribusi bintang (%; dinormalisasi ke 100%)
+                      </span>
+                      <div className="grid grid-cols-5 gap-1.5">
+                        {([5, 4, 3, 2, 1] as const).map((star) => (
+                          <label
+                            key={star}
+                            className="text-center text-[10px] text-slate-400"
+                          >
+                            {star}★
+                            <input
+                              type="number"
+                              min="0"
+                              max="100"
+                              value={
+                                product.manualRatingBreakdown?.[star] ?? 0
+                              }
+                              onChange={(e) => {
+                                const nextBreakdown = {
+                                  5:
+                                    product.manualRatingBreakdown?.[5] ?? 78,
+                                  4:
+                                    product.manualRatingBreakdown?.[4] ?? 14,
+                                  3: product.manualRatingBreakdown?.[3] ?? 5,
+                                  2: product.manualRatingBreakdown?.[2] ?? 2,
+                                  1: product.manualRatingBreakdown?.[1] ?? 1,
+                                };
+                                nextBreakdown[star] = Math.max(
+                                  0,
+                                  Math.min(100, Number(e.target.value) || 0)
+                                );
+                                onUpdateProduct({
+                                  manualRatingBreakdown: nextBreakdown,
+                                });
+                              }}
+                              className="mt-1 w-full rounded border border-slate-700 bg-slate-800 px-1 py-1 text-center text-[10px] text-white"
+                            />
+                          </label>
+                        ))}
+                      </div>
+                    </div>
+                  </>
+                )}
+              </section>
+            )}
+
             <div>
               <span className="mb-2 flex items-center gap-1.5 text-xs font-semibold text-slate-200">
                 <LayoutTemplate className="h-3.5 w-3.5 text-amber-400" />
@@ -1094,6 +1519,11 @@ export function EditorSidebar({
                       id: "amazon-reviews-focus",
                       title: "Fokus Customer Reviews",
                       desc: "Tampilan bersih khusus rating bintang & daftar komentar untuk close-up video.",
+                    },
+                    {
+                      id: "amazon-single-review",
+                      title: "Amazon Customer Review",
+                      desc: "Satu ulasan utama dengan detail produk dan diagram rating di sisi kanan.",
                     },
                     {
                       id: "video-overlay-cards",

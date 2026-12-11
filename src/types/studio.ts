@@ -1,6 +1,7 @@
 export type TemplateId =
   | "amazon-product-page"
   | "amazon-reviews-focus"
+  | "amazon-single-review"
   | "video-overlay-cards";
 
 export type ViewportMode = "desktop" | "mobile" | "shorts";
@@ -9,9 +10,22 @@ export type CanvasBackground = "default" | "clean-white" | "dark-studio" | "chro
 
 export type AIProvider = "gateway" | "gemini" | "openai";
 
-export type ReviewSentiment = "mostly-positive" | "all-five-star" | "balanced" | "critical-mix";
+export type ReviewSentiment =
+  | "mostly-positive"
+  | "all-five-star"
+  | "balanced"
+  | "critical-mix";
 
 export type ReviewLanguage = "English (US)" | "Indonesian" | "English (UK)";
+
+export type RatingBreakdown = Record<1 | 2 | 3 | 4 | 5, number>;
+
+export type RatingDistribution = Partial<Record<1 | 2 | 3 | 4 | 5, number>>;
+
+export interface AIModelOption {
+  id: string;
+  name: string;
+}
 
 export interface ReviewItem {
   id: string;
@@ -29,6 +43,7 @@ export interface ReviewItem {
 }
 
 export interface ProductData {
+  accountName: string;
   storeBrand: string;
   searchQuery: string;
   breadcrumb: string;
@@ -44,6 +59,7 @@ export interface ProductData {
   autoCalculateRating: boolean;
   manualRating: number;
   manualReviewCount: number;
+  manualRatingBreakdown: RatingBreakdown;
 }
 
 export interface StudioDisplaySettings {
@@ -72,6 +88,8 @@ export interface GenerateReviewsRequest {
   count: number;
   language: ReviewLanguage;
   sentiment: ReviewSentiment;
+  exactRating?: number;
+  ratingDistribution?: RatingDistribution;
   includeProductDetails: boolean;
   provider: AIProvider;
   apiKey?: string;

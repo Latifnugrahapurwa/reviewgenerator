@@ -8,6 +8,7 @@ import {
   ShoppingCart,
   ShieldCheck,
   ThumbsUp,
+  UserRound,
 } from "lucide-react";
 import { ProductData, ReviewItem, StudioDisplaySettings } from "@/types/studio";
 import { StarRating } from "./StarRating";
@@ -31,6 +32,7 @@ function getInitials(name: string): string {
 }
 
 function calculateRatingStats(reviews: ReviewItem[], product: ProductData) {
+  const defaultBreakdown = { 5: 78, 4: 14, 3: 5, 2: 2, 1: 1 };
   const total = reviews.length;
   const counts: Record<number, number> = { 5: 0, 4: 0, 3: 0, 2: 0, 1: 0 };
   let sum = 0;
@@ -51,19 +53,22 @@ function calculateRatingStats(reviews: ReviewItem[], product: ProductData) {
       ? total
       : product.manualReviewCount;
 
+  const manualBreakdown = product.manualRatingBreakdown ?? defaultBreakdown;
+  const manualBreakdownTotal = Object.values(manualBreakdown).reduce(
+    (sum, value) => sum + Math.max(0, value),
+    0
+  );
   const breakdown = [5, 4, 3, 2, 1].map((star) => {
     const pct =
-      total > 0
+      product.autoCalculateRating && total > 0
         ? Math.round((counts[star] / total) * 100)
-        : star === 5
-          ? 78
-          : star === 4
-            ? 14
-            : star === 3
-              ? 5
-              : star === 2
-                ? 2
-                : 1;
+        : manualBreakdownTotal > 0
+          ? Math.round(
+              (Math.max(0, manualBreakdown[star as 1 | 2 | 3 | 4 | 5]) /
+                manualBreakdownTotal) *
+                100
+            )
+          : defaultBreakdown[star as 1 | 2 | 3 | 4 | 5];
     return { star, pct };
   });
 
@@ -91,6 +96,7 @@ export function MarketplacePreview({
 
   const isCompact = display.viewport !== "desktop";
   const isOverlayTemplate = display.template === "video-overlay-cards";
+  const isSingleReviewTemplate = display.template === "amazon-single-review";
 
   const surfaceClass =
     display.background === "chroma-green"
@@ -327,6 +333,312 @@ export function MarketplacePreview({
               {reviews.map((rev) => renderReviewCard(rev, true))}
             </div>
           </div>
+        ) : isSingleReviewTemplate ? (
+          <>
+            {display.showNavbar && (
+              <header className="text-white">
+                <div className="flex flex-wrap items-center gap-3 bg-[#00645a] px-4 py-2.5">
+                  <div className="flex items-center gap-2 pr-2">
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img
+                      src="/brand/amazon.png"
+                      alt="Amazon"
+                      className="h-6 w-auto object-contain"
+                    />
+                  </div>
+
+                  {!isCompact && (
+                    <div className="flex items-center gap-1 text-xs text-white/90">
+                      <MapPin className="h-4 w-4" />
+                      <div className="leading-tight">
+                        <div className="text-[10px] text-white/70">Deliver to</div>
+                        <div className="font-bold">New York 10001</div>
+                      </div>
+                    </div>
+                  )}
+
+                  <div className="flex min-w-[180px] flex-1 items-center overflow-hidden rounded-md bg-white">
+                    <span className="border-r border-slate-300 px-2 py-2 text-xs text-slate-700">
+                      All
+                    </span>
+                    <div className="flex-1 px-3 py-1.5 text-sm text-slate-900">
+                      <InlineEditableText
+                        value={product.searchQuery}
+                        onChange={(val) => onUpdateProduct({ searchQuery: val })}
+                        enabled={inlineEnabled}
+                        className="block w-full truncate text-sm text-slate-900"
+                      />
+                    </div>
+                    <div className="flex h-9 w-11 items-center justify-center bg-[#c41774] text-white">
+                      <Search className="h-4 w-4 stroke-[2.5]" />
+                    </div>
+                  </div>
+
+                  <div className="text-[11px] leading-tight">
+                    <span className="text-white/80">Hello,</span>{" "}
+                    <InlineEditableText
+                      value={product.accountName || "Latif"}
+                      onChange={(val) => onUpdateProduct({ accountName: val })}
+                      enabled={inlineEnabled}
+                      className="font-bold text-white"
+                    />
+                    {!isCompact && (
+                      <div className="font-bold">Account &amp; Lists</div>
+                    )}
+                  </div>
+                  {!isCompact && (
+                    <div className="text-[11px] leading-tight">
+                      Returns
+                      <div className="font-bold">&amp; Orders</div>
+                    </div>
+                  )}
+                  <div className="flex items-center gap-1">
+                    <ShoppingCart className="h-6 w-6" />
+                    {!isCompact && <span className="text-xs font-bold">Cart</span>}
+                  </div>
+                </div>
+
+                <nav className="flex items-center gap-4 overflow-hidden bg-[#08766a] px-4 py-2 text-xs font-medium">
+                  <span className="shrink-0">☰ All</span>
+                  <span className="shrink-0 rounded-full bg-white px-3 py-1">
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img
+                      src="/brand/alexa.png"
+                      alt="Alexa"
+                      className="h-4 w-auto object-contain"
+                    />
+                  </span>
+                  <span className="shrink-0 rounded-full bg-white px-3 py-1 text-slate-900">
+                    Join Prime
+                  </span>
+                  <span className="hidden shrink-0 sm:inline">Holiday Deals</span>
+                  <span className="hidden shrink-0 md:inline">Best Sellers</span>
+                  <span className="hidden shrink-0 lg:inline">Customer Service</span>
+                </nav>
+              </header>
+            )}
+
+            <main
+              className={`grid gap-8 ${
+                isCompact ? "grid-cols-1 p-4" : "grid-cols-[minmax(0,1fr)_320px] px-5 py-4"
+              }`}
+            >
+              <section className="min-w-0">
+                <h1 className="mb-3 text-[26px] font-normal leading-tight text-[#0f1111]">
+                  Customer Review
+                </h1>
+                {reviews[0] ? (
+                  <article className="text-[14px] leading-relaxed text-[#0f1111]">
+                    <div className="mb-2 flex items-center gap-3">
+                      <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[#c9d0d2] text-white">
+                        <UserRound className="h-5 w-5" />
+                      </div>
+                      <InlineEditableText
+                        value={reviews[0].authorName}
+                        onChange={(val) =>
+                          onUpdateReview(reviews[0].id, { authorName: val })
+                        }
+                        enabled={inlineEnabled}
+                        className="text-[13px]"
+                      />
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-2">
+                      <StarRating
+                        rating={reviews[0].rating}
+                        size={17}
+                        accentColor="#ff6500"
+                      />
+                      <InlineEditableText
+                        value={reviews[0].title}
+                        onChange={(val) =>
+                          onUpdateReview(reviews[0].id, { title: val })
+                        }
+                        enabled={inlineEnabled}
+                        className="text-[14px] font-bold"
+                      />
+                    </div>
+
+                    <div className="mt-0.5 text-[13px] text-[#565959]">
+                      Reviewed in{" "}
+                      <InlineEditableText
+                        value={reviews[0].country}
+                        onChange={(val) =>
+                          onUpdateReview(reviews[0].id, { country: val })
+                        }
+                        enabled={inlineEnabled}
+                      />{" "}
+                      on{" "}
+                      <InlineEditableText
+                        value={reviews[0].dateText}
+                        onChange={(val) =>
+                          onUpdateReview(reviews[0].id, { dateText: val })
+                        }
+                        enabled={inlineEnabled}
+                      />
+                    </div>
+
+                    <div className="mt-0.5 flex flex-wrap items-center gap-2 text-[12px]">
+                      {reviews[0].variant && (
+                        <InlineEditableText
+                          value={reviews[0].variant}
+                          onChange={(val) =>
+                            onUpdateReview(reviews[0].id, { variant: val })
+                          }
+                          enabled={inlineEnabled}
+                          className="text-[#565959]"
+                        />
+                      )}
+                      {reviews[0].verifiedPurchase && (
+                        <>
+                          <span className="text-[#a7a7a7]">|</span>
+                          <span className="font-bold text-[#c45500]">
+                            Verified Purchase
+                          </span>
+                        </>
+                      )}
+                    </div>
+
+                    <InlineEditableText
+                      value={reviews[0].body}
+                      onChange={(val) =>
+                        onUpdateReview(reviews[0].id, { body: val })
+                      }
+                      enabled={inlineEnabled}
+                      multiline
+                      as="p"
+                      className="mt-1 whitespace-pre-line text-[14px] leading-[1.55]"
+                    />
+
+                    {display.showHelpfulButtons && (
+                      <div className="mt-4 flex flex-wrap items-center gap-3 text-[13px]">
+                        <span className="text-[#565959]">
+                          {reviews[0].helpfulCount === 1
+                            ? "One person found this helpful"
+                            : `${reviews[0].helpfulCount} people found this helpful`}
+                        </span>
+                        <button
+                          type="button"
+                          className="rounded-full border border-[#aab7b8] px-6 py-1.5 text-[#0f1111] shadow-sm"
+                        >
+                          Helpful
+                        </button>
+                        <span className="text-[#565959]">Report</span>
+                      </div>
+                    )}
+                  </article>
+                ) : (
+                  <div className="rounded-lg border border-dashed border-slate-300 p-6 text-sm text-slate-500">
+                    Belum ada komentar. Tambahkan review dari tab Komentar atau
+                    gunakan AI Prompt.
+                  </div>
+                )}
+              </section>
+
+              <aside className="border-t border-[#e7e7e7] pt-4 sm:border-t-0 sm:pt-0">
+                <h2 className="mb-2 text-[18px] font-bold text-[#0f1111]">
+                  Product Details
+                </h2>
+                <div className="flex items-center gap-3">
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img
+                    src={product.imageUrl}
+                    alt={product.title}
+                    className="h-12 w-12 shrink-0 object-contain"
+                  />
+                  <div className="min-w-0 text-[13px]">
+                    <InlineEditableText
+                      value={product.title}
+                      onChange={(val) => onUpdateProduct({ title: val })}
+                      enabled={inlineEnabled}
+                      className="block truncate text-[#007185]"
+                    />
+                    <div className="text-[#565959]">by {product.brandLabel}</div>
+                  </div>
+                </div>
+
+                <div className="mt-3 flex flex-wrap items-center gap-2">
+                  <StarRating rating={avg} size={17} accentColor="#ff6500" />
+                  <InlineEditableText
+                    value={`${avg.toFixed(1)} out of 5`}
+                    onChange={(val) => {
+                      const numeric = Number(String(val).split(" ")[0]);
+                      if (!Number.isFinite(numeric)) return;
+                      const next = Math.min(5, Math.max(1, numeric));
+                      onUpdateProduct({
+                        autoCalculateRating: false,
+                        manualRating: next,
+                      });
+                    }}
+                    enabled={inlineEnabled}
+                    className="text-[16px] text-[#0f1111]"
+                  />
+                </div>
+                <InlineEditableText
+                  value={`${displayCount.toLocaleString()} global ratings`}
+                  onChange={(val) => {
+                    const cleaned = String(val).replace(/[^0-9]/g, "");
+                    const numeric = Number.parseInt(cleaned, 10);
+                    if (!Number.isFinite(numeric) || numeric <= 0) return;
+                    onUpdateProduct({
+                      autoCalculateRating: false,
+                      manualReviewCount: numeric,
+                    });
+                  }}
+                  enabled={inlineEnabled}
+                  className="mt-1 text-[13px] text-[#565959]"
+                />
+
+                {display.showRatingBreakdown && (
+                  <div className="mt-4 space-y-2.5">
+                    {breakdown.map(({ star, pct }) => (
+                      <div
+                        key={star}
+                        className="flex items-center gap-2 text-[13px]"
+                      >
+                        <span className="w-9 shrink-0 text-[#007185]">
+                          {star} star
+                        </span>
+                        <div className="h-5 flex-1 overflow-hidden rounded-[4px] border border-[#aab7b8] bg-white">
+                          <div
+                            className="h-full bg-[#ff6500]"
+                            style={{ width: `${pct}%` }}
+                          />
+                        </div>
+                        <span className="w-8 shrink-0 text-right text-[#007185]">
+                          {pct}%
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                )}
+
+                <div className="mt-5 rounded-lg border border-[#d5d9d9] p-3">
+                  <button
+                    type="button"
+                    className="w-full rounded-full bg-[#ffd814] px-3 py-2 text-[13px] font-medium text-[#0f1111] shadow-sm hover:bg-[#f7ca00]"
+                  >
+                    See All Buying Options
+                  </button>
+                </div>
+              </aside>
+            </main>
+
+            <footer className="mt-1 text-center text-[12px] text-[#0f1111]">
+              <div className="bg-[#e7b181] py-3">Back to top</div>
+              <div className="bg-[#f0c087] px-4 py-5">
+                <div className="flex flex-wrap justify-center gap-x-7 gap-y-2">
+                  <span>Customer Service</span>
+                  <span>About</span>
+                  <span>Conditions of Use</span>
+                  <span>Privacy Notice</span>
+                  <span>Consumer Health Data Privacy</span>
+                  <span>Your Ads Privacy Choices</span>
+                </div>
+                <p className="mt-4">© 1996-2026, Marketplace, Inc. or its affiliates</p>
+              </div>
+            </footer>
+          </>
         ) : (
           <>
             {/* Top Marketplace Navbar (only on full product page when toggled on) */}
@@ -334,16 +646,12 @@ export function MarketplacePreview({
               <header className="w-full">
                 <div className="flex flex-wrap items-center gap-3 bg-[#131921] px-4 py-2.5 text-white">
                   {/* Brand Logo */}
-                  <div className="flex items-center gap-1 pr-2">
-                    <InlineEditableText
-                      value={product.storeBrand}
-                      onChange={(val) => onUpdateProduct({ storeBrand: val })}
-                      enabled={inlineEnabled}
-                      className="text-lg font-extrabold tracking-tight text-white"
-                    />
-                    <span
-                      className="mt-1 h-1.5 w-5 rounded-full"
-                      style={{ backgroundColor: display.accentColor }}
+                  <div className="flex items-center gap-2 pr-2">
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img
+                      src="/brand/amazon.png"
+                      alt={product.storeBrand || "Amazon"}
+                      className="h-7 w-auto object-contain"
                     />
                   </div>
 

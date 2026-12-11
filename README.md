@@ -10,7 +10,8 @@ Web app Next.js (App Router + Tailwind CSS) untuk kreator video produk yang ingi
   - **Kartu Overlay Video**: Kartu komentar mengambang dengan pilihan background **Clean White**, **Dark Studio**, atau **Green Screen (`#00b140`)** dan rasio **Desktop 16:9 / Mobile / Shorts 9:16**.
 - **AI Comment Generator (Vercel AI SDK + AI Gateway / BYOK)**:
   - Ditenagai **Vercel AI SDK (`ai` + `Output.object` + `zod`)** dengan output terstruktur yang konsisten.
-  - Mendukung **Vercel AI Gateway** (OIDC otomatis di Vercel atau `AI_GATEWAY_API_KEY` dengan format model `provider/model` seperti `google/gemini-2.5-flash`, `openai/gpt-4o-mini`, `anthropic/claude-haiku-4.5`), serta **BYOK (Bring Your Own Key)** langsung di browser (`localStorage`) untuk **Google Gemini** dan **OpenAI**.
+  - Mendukung **Vercel AI Gateway**, **Google Gemini**, dan **OpenAI**. Daftar model dapat dimuat ulang dari provider; API key dan pilihan model disimpan terpisah per provider di browser.
+  - Generator bisa memakai rentang nuansa rating atau memaksa semua review ke satu rating tertentu (1–5 bintang).
 - **Inline Click-to-Edit**:
   - Klik langsung teks apa saja di preview (judul produk, harga, nama reviewer, tanggal, isi komentar) untuk mengubahnya seketika.
 - **Export & Rekam Layar**:

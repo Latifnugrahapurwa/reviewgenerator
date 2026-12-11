@@ -396,7 +396,9 @@ export default function StudioPage() {
                 ? "Halaman Produk"
                 : project.display.template === "amazon-reviews-focus"
                   ? "Fokus Review"
-                  : "Overlay Video"}
+                  : project.display.template === "amazon-single-review"
+                    ? "Amazon Customer Review"
+                    : "Overlay Video"}
             </span>
           </div>
 

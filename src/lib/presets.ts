@@ -35,6 +35,7 @@ export const DEFAULT_PRESETS: StudioProject[] = [
     id: "preset-earbuds",
     name: "Wireless Earbuds (Global Tech)",
     product: {
+      accountName: "Latif",
       storeBrand: "GlobalShop",
       searchQuery: "wireless earbuds noise cancelling",
       breadcrumb: "Electronics › Headphones › Earbud Headphones",
@@ -56,6 +57,7 @@ export const DEFAULT_PRESETS: StudioProject[] = [
       autoCalculateRating: true,
       manualRating: 4.8,
       manualReviewCount: 1248,
+      manualRatingBreakdown: { 5: 78, 4: 14, 3: 5, 2: 2, 1: 1 },
     },
     reviews: [
       {
@@ -114,6 +116,7 @@ export const DEFAULT_PRESETS: StudioProject[] = [
     id: "preset-skincare",
     name: "Vitamin C Serum (Beauty Review)",
     product: {
+      accountName: "Latif",
       storeBrand: "GlobalShop",
       searchQuery: "vitamin c brightening serum",
       breadcrumb: "Beauty & Personal Care › Skin Care › Facial Serums",
@@ -134,6 +137,7 @@ export const DEFAULT_PRESETS: StudioProject[] = [
       autoCalculateRating: true,
       manualRating: 4.7,
       manualReviewCount: 892,
+      manualRatingBreakdown: { 5: 78, 4: 14, 3: 5, 2: 2, 1: 1 },
     },
     reviews: [
       {
