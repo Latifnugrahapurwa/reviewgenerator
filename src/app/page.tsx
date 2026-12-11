@@ -38,6 +38,9 @@ export default function StudioPage() {
   const [exportQuality, setExportQuality] = useState<"HD" | "FHD" | "UHD">(
     "FHD"
   );
+  const [exportMode, setExportMode] = useState<"match-preview" | "video-frame">(
+    "match-preview"
+  );
   const [toast, setToast] = useState<string | null>(null);
   const [serverKeys, setServerKeys] = useState({
     hasServerGatewayKey: false,
@@ -181,42 +184,95 @@ export default function StudioPage() {
     showToast(`Contoh "${alt.name}" dimuat ke preview!`);
   };
 
+  const getScaleForQuality = (quality: "HD" | "FHD" | "UHD") => {
+    if (quality === "UHD") return 3;
+    if (quality === "FHD") return 1.5;
+    return 1;
+  };
+
+  const getVideoFrameBaseSize = () => {
+    return project.display.viewport === "desktop"
+      ? { width: 1280, height: 720 }
+      : { width: 720, height: 1280 };
+  };
+
+  const getVideoFrameCanvasSize = (quality: "HD" | "FHD" | "UHD") => {
+    const base = getVideoFrameBaseSize();
+
+    // Landscape (desktop) minimal FHD 1920x1080
+    if (project.display.viewport === "desktop") {
+      const scale = quality === "UHD" ? 3 : 1.5;
+      return { width: base.width * scale, height: base.height * scale };
+    }
+
+    const scale = getScaleForQuality(quality);
+    return { width: base.width * scale, height: base.height * scale };
+  };
+
+  const getExportBackgroundColor = () => {
+    if (project.display.background === "chroma-green") return "#00b140";
+    if (project.display.background === "dark-studio") return "#020617";
+    return "#ffffff";
+  };
+
   const handleDownloadPng = async () => {
-    if (!exportPngRef.current) return;
-
-    const node = exportPngRef.current;
-
     setIsExportingPng(true);
 
-    const baseExportSize = { width: 1280, height: 720 };
-    const scale =
-      exportQuality === "HD" ? 1 : exportQuality === "FHD" ? 1.5 : 3;
-    const exportSize = {
-      width: baseExportSize.width * scale,
-      height: baseExportSize.height * scale,
-    };
-
-    // Tunggu 2 frame supaya hidden export stage selesai render.
-    await new Promise<void>((resolve) => window.requestAnimationFrame(() => resolve()));
-    await new Promise<void>((resolve) => window.requestAnimationFrame(() => resolve()));
+    // Tunggu 1 frame supaya DOM stabil.
+    await new Promise<void>((resolve) =>
+      window.requestAnimationFrame(() => resolve())
+    );
 
     try {
+      if (exportMode === "video-frame") {
+        if (!exportPngRef.current) return;
+
+        const node = exportPngRef.current;
+        const base = getVideoFrameBaseSize();
+        const canvasSize = getVideoFrameCanvasSize(exportQuality);
+
+        const dataUrl = await toPng(node, {
+          pixelRatio: 1,
+          cacheBust: true,
+          backgroundColor: getExportBackgroundColor(),
+          width: base.width,
+          height: base.height,
+          canvasWidth: canvasSize.width,
+          canvasHeight: canvasSize.height,
+        });
+
+        const link = document.createElement("a");
+        link.download = `reviewmock-${project.display.template}-${exportQuality}-${Date.now()}.png`;
+        link.href = dataUrl;
+        link.click();
+        showToast(
+          `PNG ${exportQuality} berhasil di-download! (${canvasSize.width}×${canvasSize.height})`
+        );
+        return;
+      }
+
+      // match-preview (WYSIWYG): export persis seperti yang terlihat di preview (termasuk zoom)
+      if (!exportRef.current) return;
+      const node = exportRef.current;
+
+      const rect = node.getBoundingClientRect();
+      const baseWidth = Math.max(1, Math.ceil(rect.width));
+      const baseHeight = Math.max(1, Math.ceil(rect.height));
+
+      const qualityScale = getScaleForQuality(exportQuality);
+      const canvasSize = {
+        width: Math.max(1, Math.round(baseWidth * qualityScale)),
+        height: Math.max(1, Math.round(baseHeight * qualityScale)),
+      };
+
       const dataUrl = await toPng(node, {
-        pixelRatio: scale,
+        pixelRatio: 1,
         cacheBust: true,
-        backgroundColor: "#ffffff",
-        // Pastikan tidak ada rounded, shadow, atau border di output.
-        style: {
-          borderRadius: "0px",
-          boxShadow: "none",
-          border: "0",
-          width: `${baseExportSize.width}px`,
-          height: `${baseExportSize.height}px`,
-        },
-        width: baseExportSize.width,
-        height: baseExportSize.height,
-        canvasWidth: baseExportSize.width,
-        canvasHeight: baseExportSize.height,
+        backgroundColor: getExportBackgroundColor(),
+        width: baseWidth,
+        height: baseHeight,
+        canvasWidth: canvasSize.width,
+        canvasHeight: canvasSize.height,
       });
 
       const link = document.createElement("a");
@@ -224,7 +280,7 @@ export default function StudioPage() {
       link.href = dataUrl;
       link.click();
       showToast(
-        `PNG ${exportQuality} berhasil di-download! (${exportSize.width}×${exportSize.height})`
+        `PNG ${exportQuality} berhasil di-download! (${canvasSize.width}×${canvasSize.height})`
       );
     } catch {
       showToast(
@@ -318,6 +374,20 @@ export default function StudioPage() {
       </div>
     );
   }
+
+  const exportDimsByQuality =
+    exportMode === "video-frame"
+      ? {
+          HD: getVideoFrameCanvasSize("HD"),
+          FHD: getVideoFrameCanvasSize("FHD"),
+          UHD: getVideoFrameCanvasSize("UHD"),
+        }
+      : {
+          // match-preview: ukuran mengikuti preview, jadi label cukup quality saja
+          HD: { width: 0, height: 0 },
+          FHD: { width: 0, height: 0 },
+          UHD: { width: 0, height: 0 },
+        };
 
   return (
     <div className="flex h-screen flex-col overflow-hidden bg-slate-950 text-slate-100">
@@ -418,21 +488,49 @@ export default function StudioPage() {
         <div className="flex items-center gap-2">
           <div className="flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-800 px-2.5 py-2">
             <span className="text-[11px] font-semibold text-slate-300">Export</span>
+
+            <select
+              value={exportMode}
+              onChange={(e) =>
+                setExportMode(e.target.value as "match-preview" | "video-frame")
+              }
+              disabled={isExportingPng}
+              className="bg-transparent text-xs font-semibold text-slate-300 outline-none disabled:opacity-60"
+              title="Match Preview = sama seperti yang terlihat. Video Frame = standar 16:9 / 9:16"
+            >
+              <option value="match-preview" className="bg-slate-900">
+                Preview
+              </option>
+              <option value="video-frame" className="bg-slate-900">
+                Frame
+              </option>
+            </select>
+
             <select
               value={exportQuality}
               onChange={(e) => setExportQuality(e.target.value as "HD" | "FHD" | "UHD")}
               disabled={isExportingPng}
               className="bg-transparent text-xs font-semibold text-white outline-none disabled:opacity-60"
-              title="Ukuran hasil export 16:9"
+              title={
+                exportMode === "video-frame"
+                  ? "Landscape minimal 1920×1080"
+                  : "Ukuran mengikuti preview (quality = ketajaman)"
+              }
             >
               <option value="HD" className="bg-slate-900">
-                HD (1280×720)
+                {exportMode === "video-frame"
+                  ? `HD (${exportDimsByQuality.HD.width}×${exportDimsByQuality.HD.height})`
+                  : "HD"}
               </option>
               <option value="FHD" className="bg-slate-900">
-                FHD (1920×1080)
+                {exportMode === "video-frame"
+                  ? `FHD (${exportDimsByQuality.FHD.width}×${exportDimsByQuality.FHD.height})`
+                  : "FHD"}
               </option>
               <option value="UHD" className="bg-slate-900">
-                UHD (3840×2160)
+                {exportMode === "video-frame"
+                  ? `UHD (${exportDimsByQuality.UHD.width}×${exportDimsByQuality.UHD.height})`
+                  : "UHD"}
               </option>
             </select>
           </div>
@@ -498,19 +596,21 @@ export default function StudioPage() {
           </div>
 
           <div className="flex justify-center pb-16">
-            <MarketplacePreview
-              product={project.product}
-              reviews={project.reviews}
-              display={project.display}
-              onUpdateProduct={updateProduct}
-              onUpdateReview={updateReview}
-              exportRef={exportRef}
-            />
+            <div className="shadow-2xl shadow-black/30">
+              <MarketplacePreview
+                product={project.product}
+                reviews={project.reviews}
+                display={project.display}
+                onUpdateProduct={updateProduct}
+                onUpdateReview={updateReview}
+                exportRef={exportRef}
+              />
+            </div>
           </div>
         </main>
       </div>
 
-      {/* Hidden Export Stage (always 16:9 base) */}
+      {/* Hidden Video-Frame Export Stage */}
       <div
         aria-hidden
         className="fixed left-[-10000px] top-0 opacity-0 pointer-events-none"
@@ -523,6 +623,7 @@ export default function StudioPage() {
           onUpdateReview={updateReview}
           exportRef={exportPngRef}
           isExportingMode
+          exportSize={getVideoFrameBaseSize()}
         />
       </div>
 

@@ -24,6 +24,7 @@ interface MarketplacePreviewProps {
   isRecordingMode?: boolean;
   recordingLayout?: "fullscreen" | "aspect-16-9";
   isExportingMode?: boolean;
+  exportSize?: { width: number; height: number };
 }
 
 function getInitials(name: string): string {
@@ -87,6 +88,7 @@ export function MarketplacePreview({
   isRecordingMode = false,
   recordingLayout = "fullscreen",
   isExportingMode = false,
+  exportSize,
 }: MarketplacePreviewProps) {
   const { avg, displayCount, breakdown } = calculateRatingStats(reviews, product);
   const inlineEnabled = display.inlineEditEnabled && !isRecordingMode;
@@ -100,7 +102,6 @@ export function MarketplacePreview({
           ? "w-screen"
           : "w-[1120px]";
 
-  const captureMode = isRecordingMode || isExportingMode;
 
   const isCompact = display.viewport !== "desktop";
   const isOverlayTemplate = display.template === "video-overlay-cards";
@@ -296,6 +297,7 @@ export function MarketplacePreview({
 
   return (
     <div
+      ref={exportRef}
       style={{
         transform:
           isExportingMode || isRecordingMode
@@ -308,18 +310,21 @@ export function MarketplacePreview({
       }`}
     >
       <div
-        ref={exportRef}
+        style={
+          isExportingMode && exportSize
+            ? {
+                width: exportSize.width,
+                height: exportSize.height,
+              }
+            : undefined
+        }
         className={`${
-          isExportingMode
-            ? "w-[1280px] h-[720px]"
+          isExportingMode && exportSize
+            ? ""
             : isRecordingMode && recordingLayout === "aspect-16-9"
               ? "w-[1280px] h-[720px]"
               : viewportWidthClass
-        } ${isOverlayTemplate ? surfaceClass : "bg-white text-[#0f1111]"} overflow-hidden transition-all ${
-          captureMode
-            ? "rounded-none border-0 shadow-none"
-            : "rounded-xl border border-slate-300/80 shadow-2xl"
-        }`}
+        } ${isOverlayTemplate ? surfaceClass : "bg-white text-[#0f1111]"} transition-all overflow-hidden rounded-none border-0 shadow-none`}
       >
         {/* Video Overlay Cards Template */}
         {isOverlayTemplate ? (
