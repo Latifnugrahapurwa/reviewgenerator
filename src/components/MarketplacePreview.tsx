@@ -22,6 +22,8 @@ interface MarketplacePreviewProps {
   onUpdateReview: (id: string, patch: Partial<ReviewItem>) => void;
   exportRef: React.RefObject<HTMLDivElement | null>;
   isRecordingMode?: boolean;
+  recordingLayout?: "fullscreen" | "aspect-16-9";
+  isExportingMode?: boolean;
 }
 
 function getInitials(name: string): string {
@@ -83,6 +85,8 @@ export function MarketplacePreview({
   onUpdateReview,
   exportRef,
   isRecordingMode = false,
+  recordingLayout = "fullscreen",
+  isExportingMode = false,
 }: MarketplacePreviewProps) {
   const { avg, displayCount, breakdown } = calculateRatingStats(reviews, product);
   const inlineEnabled = display.inlineEditEnabled && !isRecordingMode;
@@ -92,7 +96,11 @@ export function MarketplacePreview({
       ? "w-[390px]"
       : display.viewport === "shorts"
         ? "w-[410px] min-h-[728px]"
-        : "w-[1120px]";
+        : isRecordingMode && recordingLayout === "fullscreen"
+          ? "w-screen"
+          : "w-[1120px]";
+
+  const captureMode = isRecordingMode || isExportingMode;
 
   const isCompact = display.viewport !== "desktop";
   const isOverlayTemplate = display.template === "video-overlay-cards";
@@ -289,16 +297,29 @@ export function MarketplacePreview({
   return (
     <div
       style={{
-        transform: `scale(${display.zoom / 100})`,
-        transformOrigin: "top center",
+        transform:
+          isExportingMode || isRecordingMode
+            ? "none"
+            : `scale(${display.zoom / 100})`,
+        transformOrigin: isRecordingMode ? "top left" : "top center",
       }}
-      className="transition-transform duration-150"
+      className={`transition-transform duration-150 ${
+        isRecordingMode ? "w-full" : ""
+      }`}
     >
       <div
         ref={exportRef}
-        className={`${viewportWidthClass} ${
-          isOverlayTemplate ? surfaceClass : "bg-white text-[#0f1111]"
-        } overflow-hidden rounded-xl border border-slate-300/80 shadow-2xl transition-all`}
+        className={`${
+          isExportingMode
+            ? "w-[1280px] h-[720px]"
+            : isRecordingMode && recordingLayout === "aspect-16-9"
+              ? "w-[1280px] h-[720px]"
+              : viewportWidthClass
+        } ${isOverlayTemplate ? surfaceClass : "bg-white text-[#0f1111]"} overflow-hidden transition-all ${
+          captureMode
+            ? "rounded-none border-0 shadow-none"
+            : "rounded-xl border border-slate-300/80 shadow-2xl"
+        }`}
       >
         {/* Video Overlay Cards Template */}
         {isOverlayTemplate ? (
@@ -334,7 +355,7 @@ export function MarketplacePreview({
             </div>
           </div>
         ) : isSingleReviewTemplate ? (
-          <>
+          <div className={isExportingMode ? "flex min-h-full flex-col" : ""}>
             {display.showNavbar && (
               <header className="text-white">
                 <div className="flex flex-wrap items-center gap-3 bg-[#00645a] px-4 py-2.5">
@@ -419,8 +440,10 @@ export function MarketplacePreview({
             )}
 
             <main
-              className={`grid gap-8 ${
-                isCompact ? "grid-cols-1 p-4" : "grid-cols-[minmax(0,1fr)_320px] px-5 py-4"
+              className={`grid gap-8 ${isExportingMode ? "flex-1" : ""} ${
+                isCompact
+                  ? "grid-cols-1 p-4"
+                  : "grid-cols-[minmax(0,1fr)_320px] px-5 py-4"
               }`}
             >
               <section className="min-w-0">
@@ -624,7 +647,9 @@ export function MarketplacePreview({
               </aside>
             </main>
 
-            <footer className="mt-1 text-center text-[12px] text-[#0f1111]">
+            <footer
+              className={`${isExportingMode ? "mt-auto" : "mt-1"} text-center text-[12px] text-[#0f1111]`}
+            >
               <div className="bg-[#e7b181] py-3">Back to top</div>
               <div className="bg-[#f0c087] px-4 py-5">
                 <div className="flex flex-wrap justify-center gap-x-7 gap-y-2">
@@ -638,7 +663,7 @@ export function MarketplacePreview({
                 <p className="mt-4">© 1996-2026, Marketplace, Inc. or its affiliates</p>
               </div>
             </footer>
-          </>
+          </div>
         ) : (
           <>
             {/* Top Marketplace Navbar (only on full product page when toggled on) */}

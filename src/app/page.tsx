@@ -33,7 +33,11 @@ export default function StudioPage() {
   const [activeTab, setActiveTab] = useState<SidebarTab>("ai");
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const [isRecordingMode, setIsRecordingMode] = useState(false);
+  const [recordingScale, setRecordingScale] = useState(1);
   const [isExportingPng, setIsExportingPng] = useState(false);
+  const [exportQuality, setExportQuality] = useState<"HD" | "FHD" | "UHD">(
+    "FHD"
+  );
   const [toast, setToast] = useState<string | null>(null);
   const [serverKeys, setServerKeys] = useState({
     hasServerGatewayKey: false,
@@ -42,6 +46,7 @@ export default function StudioPage() {
   });
 
   const exportRef = useRef<HTMLDivElement | null>(null);
+  const exportPngRef = useRef<HTMLDivElement | null>(null);
   const jsonInputRef = useRef<HTMLInputElement | null>(null);
 
   const showToast = (msg: string) => {
@@ -89,6 +94,26 @@ export default function StudioPage() {
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
+  }, [isRecordingMode]);
+
+  // Recording mode: fit 16:9 canvas into viewport
+  useEffect(() => {
+    if (!isRecordingMode) return;
+
+    const base = { width: 1280, height: 720 };
+    const update = () => {
+      // Reserve a little space so it feels like a clean fullscreen stage.
+      const padding = 24;
+      const scale = Math.min(
+        (window.innerWidth - padding) / base.width,
+        (window.innerHeight - padding) / base.height
+      );
+      setRecordingScale(Number.isFinite(scale) ? Math.max(0.1, scale) : 1);
+    };
+
+    update();
+    window.addEventListener("resize", update);
+    return () => window.removeEventListener("resize", update);
   }, [isRecordingMode]);
 
   const updateProduct = (patch: Partial<ProductData>) => {
@@ -157,18 +182,50 @@ export default function StudioPage() {
   };
 
   const handleDownloadPng = async () => {
-    if (!exportRef.current) return;
+    if (!exportPngRef.current) return;
+
+    const node = exportPngRef.current;
+
     setIsExportingPng(true);
+
+    const baseExportSize = { width: 1280, height: 720 };
+    const scale =
+      exportQuality === "HD" ? 1 : exportQuality === "FHD" ? 1.5 : 3;
+    const exportSize = {
+      width: baseExportSize.width * scale,
+      height: baseExportSize.height * scale,
+    };
+
+    // Tunggu 2 frame supaya hidden export stage selesai render.
+    await new Promise<void>((resolve) => window.requestAnimationFrame(() => resolve()));
+    await new Promise<void>((resolve) => window.requestAnimationFrame(() => resolve()));
+
     try {
-      const dataUrl = await toPng(exportRef.current, {
-        pixelRatio: 2,
+      const dataUrl = await toPng(node, {
+        pixelRatio: scale,
         cacheBust: true,
+        backgroundColor: "#ffffff",
+        // Pastikan tidak ada rounded, shadow, atau border di output.
+        style: {
+          borderRadius: "0px",
+          boxShadow: "none",
+          border: "0",
+          width: `${baseExportSize.width}px`,
+          height: `${baseExportSize.height}px`,
+        },
+        width: baseExportSize.width,
+        height: baseExportSize.height,
+        canvasWidth: baseExportSize.width,
+        canvasHeight: baseExportSize.height,
       });
+
       const link = document.createElement("a");
-      link.download = `reviewmock-${project.display.template}-${Date.now()}.png`;
+      link.download = `reviewmock-${project.display.template}-${exportQuality}-${Date.now()}.png`;
       link.href = dataUrl;
       link.click();
-      showToast("PNG berhasil di-download!");
+      showToast(
+        `PNG ${exportQuality} berhasil di-download! (${exportSize.width}×${exportSize.height})`
+      );
     } catch {
       showToast(
         "Gagal export PNG. Jika memakai URL gambar eksternal, coba upload gambar langsung."
@@ -215,7 +272,7 @@ export default function StudioPage() {
   if (isRecordingMode) {
     return (
       <div
-        className={`relative min-h-screen w-full overflow-auto py-8 px-4 flex justify-center items-start ${
+        className={`relative h-screen w-screen overflow-hidden flex items-center justify-center ${
           project.display.background === "chroma-green"
             ? "bg-[#00b140]"
             : project.display.background === "dark-studio"
@@ -232,15 +289,32 @@ export default function StudioPage() {
           Keluar Mode Rekam (Esc)
         </button>
 
-        <MarketplacePreview
-          product={project.product}
-          reviews={project.reviews}
-          display={project.display}
-          onUpdateProduct={updateProduct}
-          onUpdateReview={updateReview}
-          exportRef={exportRef}
-          isRecordingMode
-        />
+        <div
+          style={{
+            width: 1280 * recordingScale,
+            height: 720 * recordingScale,
+          }}
+        >
+          <div
+            style={{
+              width: 1280,
+              height: 720,
+              transform: `scale(${recordingScale})`,
+              transformOrigin: "top left",
+            }}
+          >
+            <MarketplacePreview
+              product={project.product}
+              reviews={project.reviews}
+              display={{ ...project.display, zoom: 100 }}
+              onUpdateProduct={updateProduct}
+              onUpdateReview={updateReview}
+              exportRef={exportRef}
+              isRecordingMode
+              recordingLayout="aspect-16-9"
+            />
+          </div>
+        </div>
       </div>
     );
   }
@@ -342,6 +416,27 @@ export default function StudioPage() {
 
         {/* Right Primary Actions */}
         <div className="flex items-center gap-2">
+          <div className="flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-800 px-2.5 py-2">
+            <span className="text-[11px] font-semibold text-slate-300">Export</span>
+            <select
+              value={exportQuality}
+              onChange={(e) => setExportQuality(e.target.value as "HD" | "FHD" | "UHD")}
+              disabled={isExportingPng}
+              className="bg-transparent text-xs font-semibold text-white outline-none disabled:opacity-60"
+              title="Ukuran hasil export 16:9"
+            >
+              <option value="HD" className="bg-slate-900">
+                HD (1280×720)
+              </option>
+              <option value="FHD" className="bg-slate-900">
+                FHD (1920×1080)
+              </option>
+              <option value="UHD" className="bg-slate-900">
+                UHD (3840×2160)
+              </option>
+            </select>
+          </div>
+
           <button
             type="button"
             onClick={handleDownloadPng}
@@ -413,6 +508,22 @@ export default function StudioPage() {
             />
           </div>
         </main>
+      </div>
+
+      {/* Hidden Export Stage (always 16:9 base) */}
+      <div
+        aria-hidden
+        className="fixed left-[-10000px] top-0 opacity-0 pointer-events-none"
+      >
+        <MarketplacePreview
+          product={project.product}
+          reviews={project.reviews}
+          display={{ ...project.display, zoom: 100 }}
+          onUpdateProduct={updateProduct}
+          onUpdateReview={updateReview}
+          exportRef={exportPngRef}
+          isExportingMode
+        />
       </div>
 
       {/* Toast Notification */}

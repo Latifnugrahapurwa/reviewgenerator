@@ -5,6 +5,7 @@ import {
   ArrowDown,
   ArrowUp,
   Check,
+  ChevronDown,
   Copy,
   Eye,
   EyeOff,
@@ -138,6 +139,45 @@ function readImageAsDataUrl(
     }
   };
   reader.readAsDataURL(file);
+}
+
+function SidebarSection({
+  title,
+  hint,
+  defaultOpen = true,
+  children,
+}: {
+  title: string;
+  hint?: string;
+  defaultOpen?: boolean;
+  children: React.ReactNode;
+}) {
+  const [open, setOpen] = useState(defaultOpen);
+  return (
+    <section className="overflow-hidden rounded-xl border border-slate-800 bg-slate-950/60">
+      <button
+        type="button"
+        onClick={() => setOpen((s) => !s)}
+        className="flex w-full items-start justify-between gap-3 px-3 py-2.5 text-left hover:bg-slate-900/40"
+        aria-expanded={open}
+      >
+        <div className="min-w-0">
+          <div className="text-xs font-semibold text-white">{title}</div>
+          {hint && (
+            <div className="mt-0.5 truncate text-[11px] text-slate-400">
+              {hint}
+            </div>
+          )}
+        </div>
+        <ChevronDown
+          className={`mt-0.5 h-4 w-4 shrink-0 text-slate-400 transition-transform ${
+            open ? "rotate-180" : ""
+          }`}
+        />
+      </button>
+      {open && <div className="space-y-3 px-3 pb-3">{children}</div>}
+    </section>
+  );
 }
 
 export function EditorSidebar({
@@ -456,25 +496,51 @@ export function EditorSidebar({
     onSetReviews(reviews.filter((r) => r.id !== id));
   };
 
-  const tabs: { id: SidebarTab; label: string; icon: React.ReactNode }[] = [
-    { id: "ai", label: "AI Prompt", icon: <Sparkles className="h-4 w-4" /> },
-    { id: "product", label: "Produk", icon: <Package className="h-4 w-4" /> },
+  const tabs: {
+    id: SidebarTab;
+    label: string;
+    description: string;
+    icon: React.ReactNode;
+  }[] = [
+    {
+      id: "ai",
+      label: "AI Prompt",
+      description: "Generate komentar dari skrip video + atur model & rating.",
+      icon: <Sparkles className="h-4 w-4" />,
+    },
+    {
+      id: "product",
+      label: "Produk",
+      description: "Edit judul, harga, gambar, dan rating produk.",
+      icon: <Package className="h-4 w-4" />,
+    },
     {
       id: "reviews",
       label: `Komentar (${reviews.length})`,
+      description: "Tambah/edit komentar manual dan susun urutan.",
       icon: <MessageSquarePlus className="h-4 w-4" />,
     },
     {
       id: "display",
       label: "Tampilan",
+      description: "Pilih template, ukuran layar, background, dan zoom.",
       icon: <LayoutTemplate className="h-4 w-4" />,
     },
   ];
 
+  const activeTabMeta =
+    tabs.find((t) => t.id === activeTab) ??
+    tabs[0] ?? {
+      id: "ai" as SidebarTab,
+      label: "AI Prompt",
+      description: "",
+      icon: <Sparkles className="h-4 w-4" />,
+    };
+
   return (
-    <aside className="flex h-full w-full flex-col border-r border-slate-800 bg-slate-900 text-slate-100 lg:w-[410px] lg:shrink-0">
-      {/* Tab Navigation */}
-      <div className="grid grid-cols-4 border-b border-slate-800 bg-slate-950/60 p-1.5 gap-1">
+    <aside className="flex h-full w-full border-r border-slate-800 bg-slate-950 text-slate-100 lg:w-[430px] lg:shrink-0">
+      {/* Icon rail */}
+      <nav className="flex w-14 shrink-0 flex-col gap-1 border-r border-slate-800 bg-slate-950/70 px-2 py-3">
         {tabs.map((tab) => {
           const active = activeTab === tab.id;
           return (
@@ -482,36 +548,63 @@ export function EditorSidebar({
               key={tab.id}
               type="button"
               onClick={() => onTabChange(tab.id)}
-              className={`flex flex-col items-center justify-center gap-1 rounded-lg px-2 py-2 text-[11px] font-medium transition-colors ${
+              title={tab.label}
+              className={`group flex h-10 w-10 items-center justify-center rounded-xl border transition-colors ${
                 active
-                  ? "bg-amber-500 text-slate-950 shadow-sm"
-                  : "text-slate-400 hover:bg-slate-800 hover:text-slate-100"
+                  ? "border-amber-400/60 bg-amber-500 text-slate-950"
+                  : "border-slate-800 bg-slate-900/40 text-slate-300 hover:bg-slate-900 hover:text-white"
               }`}
             >
               {tab.icon}
-              <span className="truncate">{tab.label}</span>
             </button>
           );
         })}
-      </div>
+      </nav>
 
-      {/* Scrollable Tab Body */}
-      <div className="flex-1 overflow-y-auto p-4 space-y-5">
-        {/* TAB 1: AI GENERATOR */}
-        {activeTab === "ai" && (
-          <div className="space-y-4">
-            <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 p-3 text-xs text-amber-200">
-              <p className="font-semibold text-amber-300">
-                Langsung dari Skrip Video ke Halaman Preview
-              </p>
-              <p className="mt-1 text-amber-100/80">
-                Tempel poin skrip video Anda di bawah. AI akan mengisi nama
-                reviewer, bintang, judul, dan isi komentar langsung ke template.
+      {/* Content */}
+      <div className="flex min-w-0 flex-1 flex-col">
+        <header className="sticky top-0 z-10 border-b border-slate-800 bg-slate-900/70 px-4 py-3 backdrop-blur">
+          <div className="flex items-center gap-2">
+            <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-slate-800 text-slate-200">
+              {activeTabMeta.icon}
+            </div>
+            <div className="min-w-0">
+              <h2 className="truncate text-sm font-bold text-white">
+                {activeTabMeta.label}
+              </h2>
+              <p className="truncate text-[11px] text-slate-400">
+                {activeTabMeta.description}
               </p>
             </div>
+          </div>
+        </header>
 
-            {/* Provider & Model */}
-            <div className="grid grid-cols-2 gap-2.5">
+        <div className="flex-1 overflow-y-auto p-4 space-y-5">
+        {/* TAB 1: AI GENERATOR */}
+        {activeTab === "ai" && (
+          <div className="space-y-3">
+            <SidebarSection
+              title="Panduan"
+              hint="Tempel skrip video, pilih model, lalu generate komentar."
+              defaultOpen={false}
+            >
+              <div className="rounded-lg border border-amber-500/30 bg-amber-500/10 p-3 text-xs text-amber-100/90">
+                <p className="font-semibold text-amber-300">
+                  Langsung dari Skrip Video ke Halaman Preview
+                </p>
+                <p className="mt-1">
+                  Tempel poin skrip video. AI akan mengisi nama reviewer, bintang,
+                  judul, dan isi komentar langsung ke template.
+                </p>
+              </div>
+            </SidebarSection>
+
+            <SidebarSection
+              title="Setup AI"
+              hint="Provider, model, dan API key (tersimpan di browser)."
+            >
+              {/* Provider & Model */}
+              <div className="grid grid-cols-2 gap-2.5">
               <div>
                 <label className="mb-1 block text-xs font-medium text-slate-300">
                   Provider AI
@@ -628,39 +721,44 @@ export function EditorSidebar({
               </div>
             </div>
 
-            {/* Prompt Input */}
-            <div>
-              <div className="mb-1.5 flex items-center justify-between">
-                <label className="text-xs font-medium text-slate-200">
-                  Prompt / Poin Skrip Video
-                </label>
-                <span className="text-[11px] text-slate-400">
-                  Bebas bahasa ID / EN
-                </span>
-              </div>
-              <textarea
-                rows={4}
-                value={prompt}
-                onChange={(e) => setPrompt(e.target.value)}
-                placeholder="Contoh: Saya sedang mereview mic wireless $25 untuk konten kreator. Buatkan 3 komentar yang memuji suaranya jernih di keramaian dan baterai awet 12 jam."
-                className="w-full rounded-xl border border-slate-700 bg-slate-800 p-3 text-xs leading-relaxed text-white placeholder:text-slate-500 outline-none focus:border-amber-500"
-              />
-              <div className="mt-2 flex flex-wrap gap-1.5">
-                {PROMPT_TEMPLATES.map((tpl) => (
-                  <button
-                    key={tpl.label}
-                    type="button"
-                    onClick={() => setPrompt(tpl.text)}
-                    className="rounded-md border border-slate-700 bg-slate-800/80 px-2 py-1 text-[10px] text-slate-300 hover:border-amber-500/60 hover:text-amber-300"
-                  >
-                    + {tpl.label}
-                  </button>
-                ))}
-              </div>
-            </div>
+            </SidebarSection>
 
-            {/* Generation Controls */}
-            <div className="grid grid-cols-2 gap-2">
+            <SidebarSection title="Prompt" hint="Tempel skrip video atau instruksi.">
+              {/* Prompt Input */}
+              <div>
+                <div className="mb-1.5 flex items-center justify-between">
+                  <label className="text-xs font-medium text-slate-200">
+                    Prompt / Poin Skrip Video
+                  </label>
+                  <span className="text-[11px] text-slate-400">
+                    Bebas bahasa ID / EN
+                  </span>
+                </div>
+                <textarea
+                  rows={4}
+                  value={prompt}
+                  onChange={(e) => setPrompt(e.target.value)}
+                  placeholder="Contoh: Saya sedang mereview mic wireless $25 untuk konten kreator. Buatkan 3 komentar yang memuji suaranya jernih di keramaian dan baterai awet 12 jam."
+                  className="w-full rounded-xl border border-slate-700 bg-slate-800 p-3 text-xs leading-relaxed text-white placeholder:text-slate-500 outline-none focus:border-amber-500"
+                />
+                <div className="mt-2 flex flex-wrap gap-1.5">
+                  {PROMPT_TEMPLATES.map((tpl) => (
+                    <button
+                      key={tpl.label}
+                      type="button"
+                      onClick={() => setPrompt(tpl.text)}
+                      className="rounded-md border border-slate-700 bg-slate-800/80 px-2 py-1 text-[10px] text-slate-300 hover:border-amber-500/60 hover:text-amber-300"
+                    >
+                      + {tpl.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </SidebarSection>
+
+            <SidebarSection title="Output" hint="Jumlah, bahasa, dan kontrol rating.">
+              {/* Generation Controls */}
+              <div className="grid grid-cols-2 gap-2">
               <div>
                 <label className="mb-1 block text-[11px] text-slate-400">
                   Jumlah
@@ -817,20 +915,25 @@ export function EditorSidebar({
               />
               Sekalian generate judul, harga & deskripsi produk
             </label>
+            </SidebarSection>
 
-            {aiError && (
-              <div className="rounded-lg border border-rose-500/40 bg-rose-500/10 p-2.5 text-xs text-rose-200">
-                {aiError}
-              </div>
-            )}
+            <SidebarSection
+              title="Generate"
+              hint="Replace atau append komentar ke halaman preview."
+            >
+              {aiError && (
+                <div className="rounded-lg border border-rose-500/40 bg-rose-500/10 p-2.5 text-xs text-rose-200">
+                  {aiError}
+                </div>
+              )}
 
-            {aiSuccess && (
-              <div className="rounded-lg border border-emerald-500/40 bg-emerald-500/10 p-2.5 text-xs text-emerald-200">
-                {aiSuccess}
-              </div>
-            )}
+              {aiSuccess && (
+                <div className="rounded-lg border border-emerald-500/40 bg-emerald-500/10 p-2.5 text-xs text-emerald-200">
+                  {aiSuccess}
+                </div>
+              )}
 
-            <div className="flex flex-col gap-2">
+              <div className="flex flex-col gap-2">
               <button
                 type="button"
                 disabled={isGenerating}
@@ -863,13 +966,15 @@ export function EditorSidebar({
                 </button>
               </div>
             </div>
+            </SidebarSection>
           </div>
         )}
 
         {/* TAB 2: PRODUCT EDITOR */}
         {activeTab === "product" && (
-          <div className="space-y-4">
-            <div className="grid grid-cols-2 gap-2.5">
+          <div className="space-y-3">
+            <SidebarSection title="Info Produk" hint="Header, brand, dan judul.">
+              <div className="grid grid-cols-2 gap-2.5">
               <div>
                 <label className="mb-1 block text-xs text-slate-400">
                   Nama Toko / Header
@@ -909,9 +1014,11 @@ export function EditorSidebar({
                 className="w-full rounded-lg border border-slate-700 bg-slate-800 p-2.5 text-xs text-white outline-none focus:border-amber-500"
               />
             </div>
+            </SidebarSection>
 
-            {/* Image Upload / URL */}
-            <div className="rounded-xl border border-slate-800 bg-slate-950/50 p-3 space-y-2.5">
+            <SidebarSection title="Gambar" hint="Upload gambar atau tempel URL.">
+              {/* Image Upload / URL */}
+              <div className="rounded-xl border border-slate-800 bg-slate-950/50 p-3 space-y-2.5">
               <div className="flex items-center justify-between">
                 <span className="text-xs font-medium text-slate-200">
                   Gambar Produk
@@ -957,9 +1064,11 @@ export function EditorSidebar({
                 className="w-full rounded-lg border border-slate-700 bg-slate-800 px-2.5 py-1.5 text-xs text-white outline-none focus:border-amber-500"
               />
             </div>
+            </SidebarSection>
 
-            {/* Pricing */}
-            <div className="grid grid-cols-3 gap-2">
+            <SidebarSection title="Harga" hint="Harga utama, coret, dan diskon.">
+              {/* Pricing */}
+              <div className="grid grid-cols-3 gap-2">
               <div>
                 <label className="mb-1 block text-xs text-slate-400">
                   Harga
@@ -998,9 +1107,11 @@ export function EditorSidebar({
                 />
               </div>
             </div>
+            </SidebarSection>
 
-            {/* Rating Mode */}
-            <div className="rounded-xl border border-slate-800 bg-slate-950/50 p-3 space-y-2.5">
+            <SidebarSection title="Rating" hint="Auto-calc dari review atau set manual.">
+              {/* Rating Mode */}
+              <div className="rounded-xl border border-slate-800 bg-slate-950/50 p-3 space-y-2.5">
               <label className="flex cursor-pointer items-center justify-between text-xs text-slate-200">
                 <span>Hitung rating otomatis dari daftar review</span>
                 <input
@@ -1051,9 +1162,11 @@ export function EditorSidebar({
                 </div>
               )}
             </div>
+            </SidebarSection>
 
-            {/* Bullets */}
-            <div className="space-y-2">
+            <SidebarSection title="Fitur" hint="Poin 'About this item' di halaman.">
+              {/* Bullets */}
+              <div className="space-y-2">
               <div className="flex items-center justify-between">
                 <span className="text-xs font-medium text-slate-200">
                   Poin Fitur (About This Item)
@@ -1096,29 +1209,39 @@ export function EditorSidebar({
                   </button>
                 </div>
               ))}
-            </div>
+              </div>
+            </SidebarSection>
           </div>
         )}
 
         {/* TAB 3: REVIEWS EDITOR */}
         {activeTab === "reviews" && (
           <div className="space-y-3">
-            <button
-              type="button"
-              onClick={handleAddBlankReview}
-              className="flex w-full items-center justify-center gap-2 rounded-xl border border-dashed border-amber-500/50 bg-amber-500/10 py-2.5 text-xs font-semibold text-amber-300 hover:bg-amber-500/20"
+            <SidebarSection
+              title="Quick actions"
+              hint="Tambah komentar manual, lalu edit detailnya di list."
             >
-              <Plus className="h-4 w-4" />
-              Tambah Komentar Manual
-            </button>
+              <button
+                type="button"
+                onClick={handleAddBlankReview}
+                className="flex w-full items-center justify-center gap-2 rounded-xl border border-dashed border-amber-500/50 bg-amber-500/10 py-2.5 text-xs font-semibold text-amber-300 hover:bg-amber-500/20"
+              >
+                <Plus className="h-4 w-4" />
+                Tambah Komentar Manual
+              </button>
+            </SidebarSection>
 
-            {reviews.map((rev, index) => {
-              const isOpen = expandedReviewId === rev.id;
-              return (
-                <div
-                  key={rev.id}
-                  className="overflow-hidden rounded-xl border border-slate-800 bg-slate-950/60"
-                >
+            <SidebarSection
+              title="Daftar komentar"
+              hint="Klik untuk expand. Ada tombol naik/turun/duplikat/hapus."
+            >
+              {reviews.map((rev, index) => {
+                const isOpen = expandedReviewId === rev.id;
+                return (
+                  <div
+                    key={rev.id}
+                    className="overflow-hidden rounded-xl border border-slate-800 bg-slate-950/60"
+                  >
                   <div
                     onClick={() =>
                       setExpandedReviewId(isOpen ? null : rev.id)
@@ -1372,17 +1495,65 @@ export function EditorSidebar({
                 </div>
               );
             })}
+            </SidebarSection>
           </div>
         )}
 
         {/* TAB 4: DISPLAY & TEMPLATE */}
         {activeTab === "display" && (
-          <div className="space-y-5">
+          <div className="space-y-3">
+            <SidebarSection title="Template">
+              <div className="grid grid-cols-2 gap-2">
+                {(
+                  [
+                    {
+                      id: "amazon-product-page",
+                      title: "Produk",
+                      icon: <Package className="h-4 w-4" />,
+                    },
+                    {
+                      id: "amazon-reviews-focus",
+                      title: "Reviews",
+                      icon: <Star className="h-4 w-4" />,
+                    },
+                    {
+                      id: "amazon-single-review",
+                      title: "Single Review",
+                      icon: <MessageSquarePlus className="h-4 w-4" />,
+                    },
+                    {
+                      id: "video-overlay-cards",
+                      title: "Overlay",
+                      icon: <LayoutTemplate className="h-4 w-4" />,
+                    },
+                  ] as { id: TemplateId; title: string; icon: React.ReactNode }[]
+                ).map((tpl) => {
+                  const selected = display.template === tpl.id;
+                  return (
+                    <button
+                      key={tpl.id}
+                      type="button"
+                      onClick={() => onUpdateDisplay({ template: tpl.id })}
+                      className={`flex items-center gap-2 rounded-xl border px-3 py-2 text-left text-xs font-semibold transition ${
+                        selected
+                          ? "border-amber-500 bg-amber-500 text-slate-950"
+                          : "border-slate-800 bg-slate-950/60 text-slate-200 hover:border-slate-700 hover:bg-slate-900/40"
+                      }`}
+                    >
+                      <span
+                        className={selected ? "text-slate-950" : "text-amber-300"}
+                      >
+                        {tpl.icon}
+                      </span>
+                      <span className="truncate">{tpl.title}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            </SidebarSection>
+
             {display.template === "amazon-single-review" && (
-              <section className="space-y-3 rounded-xl border border-amber-500/30 bg-amber-500/5 p-3">
-                <h3 className="text-xs font-semibold text-amber-200">
-                  Kustomisasi Amazon Customer Review
-                </h3>
+              <SidebarSection title="Kustomisasi">
                 <div>
                   <label className="mb-1 block text-[11px] text-slate-400">
                     Nama akun di header
@@ -1499,68 +1670,10 @@ export function EditorSidebar({
                     </div>
                   </>
                 )}
-              </section>
+              </SidebarSection>
             )}
 
-            <div>
-              <span className="mb-2 flex items-center gap-1.5 text-xs font-semibold text-slate-200">
-                <LayoutTemplate className="h-3.5 w-3.5 text-amber-400" />
-                Pilih Template Desain
-              </span>
-              <div className="space-y-2">
-                {(
-                  [
-                    {
-                      id: "amazon-product-page",
-                      title: "Halaman Produk Lengkap",
-                      desc: "Navbar, galeri produk, harga, poin fitur, dan bagian customer reviews.",
-                    },
-                    {
-                      id: "amazon-reviews-focus",
-                      title: "Fokus Customer Reviews",
-                      desc: "Tampilan bersih khusus rating bintang & daftar komentar untuk close-up video.",
-                    },
-                    {
-                      id: "amazon-single-review",
-                      title: "Amazon Customer Review",
-                      desc: "Satu ulasan utama dengan detail produk dan diagram rating di sisi kanan.",
-                    },
-                    {
-                      id: "video-overlay-cards",
-                      title: "Kartu Overlay Video",
-                      desc: "Kartu komentar mengambang dengan opsi Dark / Green Screen untuk CapCut/Premiere.",
-                    },
-                  ] as { id: TemplateId; title: string; desc: string }[]
-                ).map((tpl) => {
-                  const selected = display.template === tpl.id;
-                  return (
-                    <button
-                      key={tpl.id}
-                      type="button"
-                      onClick={() => onUpdateDisplay({ template: tpl.id })}
-                      className={`w-full rounded-xl border p-3 text-left transition ${
-                        selected
-                          ? "border-amber-500 bg-amber-500/15"
-                          : "border-slate-800 bg-slate-950/60 hover:border-slate-700"
-                      }`}
-                    >
-                      <div className="text-xs font-bold text-white">
-                        {tpl.title}
-                      </div>
-                      <div className="mt-0.5 text-[11px] text-slate-400">
-                        {tpl.desc}
-                      </div>
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-
-            {/* Viewport */}
-            <div>
-              <span className="mb-2 block text-xs font-semibold text-slate-200">
-                Ukuran Layar / Rasio Video
-              </span>
+            <SidebarSection title="Ukuran / Rasio">
               <div className="grid grid-cols-3 gap-2">
                 {(
                   [
@@ -1583,13 +1696,9 @@ export function EditorSidebar({
                   </button>
                 ))}
               </div>
-            </div>
+            </SidebarSection>
 
-            {/* Background (especially useful for Overlay Cards) */}
-            <div>
-              <span className="mb-2 block text-xs font-semibold text-slate-200">
-                Background Canvas (Mode Overlay)
-              </span>
+            <SidebarSection title="Background">
               <div className="grid grid-cols-2 gap-2">
                 {(
                   [
@@ -1613,81 +1722,82 @@ export function EditorSidebar({
                   </button>
                 ))}
               </div>
-            </div>
+            </SidebarSection>
 
-            {/* Zoom */}
-            <div>
-              <div className="mb-1 flex items-center justify-between text-xs">
-                <span className="flex items-center gap-1.5 font-semibold text-slate-200">
-                  <SlidersHorizontal className="h-3.5 w-3.5 text-amber-400" />
-                  Zoom Preview
-                </span>
-                <span className="font-mono text-amber-300">
-                  {display.zoom}%
-                </span>
+            <SidebarSection title="Zoom">
+              <div>
+                <div className="mb-1 flex items-center justify-between text-xs">
+                  <span className="flex items-center gap-1.5 font-semibold text-slate-200">
+                    <SlidersHorizontal className="h-3.5 w-3.5 text-amber-400" />
+                    Zoom
+                  </span>
+                  <span className="font-mono text-amber-300">{display.zoom}%</span>
+                </div>
+                <input
+                  type="range"
+                  min={50}
+                  max={125}
+                  step={5}
+                  value={display.zoom}
+                  onChange={(e) =>
+                    onUpdateDisplay({ zoom: Number(e.target.value) })
+                  }
+                  className="w-full accent-amber-500"
+                />
               </div>
-              <input
-                type="range"
-                min={50}
-                max={125}
-                step={5}
-                value={display.zoom}
-                onChange={(e) =>
-                  onUpdateDisplay({ zoom: Number(e.target.value) })
-                }
-                className="w-full accent-amber-500"
-              />
-            </div>
+            </SidebarSection>
 
-            {/* Toggles */}
-            <div className="space-y-2 rounded-xl border border-slate-800 bg-slate-950/60 p-3 text-xs text-slate-300">
-              <label className="flex cursor-pointer items-center justify-between">
-                <span>Klik teks di preview untuk edit langsung</span>
-                <input
-                  type="checkbox"
-                  checked={display.inlineEditEnabled}
-                  onChange={(e) =>
-                    onUpdateDisplay({ inlineEditEnabled: e.target.checked })
-                  }
-                  className="accent-amber-500"
-                />
-              </label>
-              <label className="flex cursor-pointer items-center justify-between">
-                <span>Tampilkan Header Navbar Toko</span>
-                <input
-                  type="checkbox"
-                  checked={display.showNavbar}
-                  onChange={(e) =>
-                    onUpdateDisplay({ showNavbar: e.target.checked })
-                  }
-                  className="accent-amber-500"
-                />
-              </label>
-              <label className="flex cursor-pointer items-center justify-between">
-                <span>Tampilkan Diagram Bintang (5★-1★)</span>
-                <input
-                  type="checkbox"
-                  checked={display.showRatingBreakdown}
-                  onChange={(e) =>
-                    onUpdateDisplay({ showRatingBreakdown: e.target.checked })
-                  }
-                  className="accent-amber-500"
-                />
-              </label>
-              <label className="flex cursor-pointer items-center justify-between">
-                <span>Tampilkan Tombol Helpful</span>
-                <input
-                  type="checkbox"
-                  checked={display.showHelpfulButtons}
-                  onChange={(e) =>
-                    onUpdateDisplay({ showHelpfulButtons: e.target.checked })
-                  }
-                  className="accent-amber-500"
-                />
-              </label>
-            </div>
+            <SidebarSection title="Toggles">
+              <div className="space-y-2 text-xs text-slate-300">
+                <label className="flex cursor-pointer items-center justify-between">
+                  <span>Klik teks untuk edit</span>
+                  <input
+                    type="checkbox"
+                    checked={display.inlineEditEnabled}
+                    onChange={(e) =>
+                      onUpdateDisplay({ inlineEditEnabled: e.target.checked })
+                    }
+                    className="accent-amber-500"
+                  />
+                </label>
+                <label className="flex cursor-pointer items-center justify-between">
+                  <span>Header Navbar</span>
+                  <input
+                    type="checkbox"
+                    checked={display.showNavbar}
+                    onChange={(e) =>
+                      onUpdateDisplay({ showNavbar: e.target.checked })
+                    }
+                    className="accent-amber-500"
+                  />
+                </label>
+                <label className="flex cursor-pointer items-center justify-between">
+                  <span>Diagram Bintang</span>
+                  <input
+                    type="checkbox"
+                    checked={display.showRatingBreakdown}
+                    onChange={(e) =>
+                      onUpdateDisplay({ showRatingBreakdown: e.target.checked })
+                    }
+                    className="accent-amber-500"
+                  />
+                </label>
+                <label className="flex cursor-pointer items-center justify-between">
+                  <span>Tombol Helpful</span>
+                  <input
+                    type="checkbox"
+                    checked={display.showHelpfulButtons}
+                    onChange={(e) =>
+                      onUpdateDisplay({ showHelpfulButtons: e.target.checked })
+                    }
+                    className="accent-amber-500"
+                  />
+                </label>
+              </div>
+            </SidebarSection>
           </div>
         )}
+      </div>
       </div>
     </aside>
   );
